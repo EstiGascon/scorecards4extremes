@@ -302,7 +302,7 @@ def _extract_one_date(config, date, step_hours, accum_hours,
     """
     vtb, _ = _load_vtb()
     variable = config['variable']
-    is_wind = (variable == '10ff')
+    is_wind = (physical_variable(variable) == '10ff')  # 10ff and mx10ff
     # 10ff: retrieve raw 10u/10v components (NOT the derived '10si' diagnostic —
     # that field isn't archived for research streams like class=rd/expver=iekm).
     # STVL observations are requested as '10ff' directly (stations report speed,
@@ -765,7 +765,7 @@ def _extract_one_date_ensemble(config, date, step_hours, accum_hours,
     """
     vtb, _ = _load_vtb()
     variable = config['variable']
-    is_wind = (variable == '10ff')
+    is_wind = (physical_variable(variable) == '10ff')  # 10ff and mx10ff
     is_temperature = (physical_variable(variable) == '2t')
     # 10ff is retrieved as raw 10u/10v components (the derived '10si' diagnostic
     # isn't archived for research streams); STVL obs are requested as '10ff'.

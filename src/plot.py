@@ -160,7 +160,7 @@ _SCORE_COLOR_LIMITS = {
     'twMAE_hits':             50,
     'twMAE_misses':           50,
     'twMAE_FA':               50,
-    'Brier':                  20,
+    'Brier':                  30,
     'ens_spread':             20,
     'extreme_spread_skill_ratio':  50,   # % closer to 1 (bounded to ±100)
     'spread_skill_ratio':          50,
@@ -176,7 +176,7 @@ _SCORE_COLOR_LIMITS = {
     'tw_quantile_score_q0005': 20,
     'tw_quantile_score_q0995': 20,
     'tw_quantile_score_q0999': 20,
-    'twCRPS':                 50,
+    'twCRPS':                 30,
     'twCRPS_hits':            30,
     'twCRPS_misses':          30,
     'twCRPS_FA':              30,
@@ -1447,6 +1447,24 @@ def create_smooth_panel_heatmap(all_results, variable, threshold_value, output_d
     print(f'    ✓ Saved: {saved_name}')
 
 
+def _filter_by_leadtime_to_allowed_days(by_leadtime, lead_times_cfg):
+    """Restrict a by_leadtime DataFrame to the forecast days named by
+    filter.lead_times (hours, e.g. [24,72,120,168,240] -> days 1,3,5,7,10).
+
+    The ensemble per-day pipeline stores one row per forecast day, with
+    'lead_time' = mean(steps in that day) rather than a fixed day*24 value
+    (see ens_scores.py), so days are mapped positionally: the Nth smallest
+    lead_time value present corresponds to forecast day N. This lets plotting
+    apply the restriction without touching already-computed scores CSVs.
+    """
+    if by_leadtime is None or by_leadtime.empty or not lead_times_cfg or 'lead_time' not in by_leadtime.columns:
+        return by_leadtime
+    allowed_days = sorted({int(h) // 24 for h in lead_times_cfg})
+    all_lts = sorted(by_leadtime['lead_time'].unique())
+    keep_lts = {all_lts[d - 1] for d in allowed_days if 1 <= d <= len(all_lts)}
+    return by_leadtime[by_leadtime['lead_time'].isin(keep_lts)].reset_index(drop=True)
+
+
 def run_step9(config, data_or_results, threshold_value, output_dir, model_names, season=None):
     """
     Execute Step 9: Plot Results
@@ -1455,7 +1473,18 @@ def run_step9(config, data_or_results, threshold_value, output_dir, model_names,
     print("\n" + "="*80)
     print("STEP 9: PLOT RESULTS")
     print("="*80)
-    
+
+    _lead_times_cfg = config.get('filter', {}).get('lead_times')
+    if _lead_times_cfg:
+        _results_list = data_or_results if isinstance(data_or_results, list) else [data_or_results]
+        for _r in _results_list:
+            _blt = _r.get('results', {}).get('by_leadtime')
+            _filtered = _filter_by_leadtime_to_allowed_days(_blt, _lead_times_cfg)
+            if _filtered is not None:
+                _r['results']['by_leadtime'] = _filtered
+        print(f"\n  filter.lead_times={_lead_times_cfg} -> restricting plots to "
+              f"{sorted({int(h) // 24 for h in _lead_times_cfg})} forecast days")
+
     cfg = config.get('plot', {})
     _CONFIG_COLOR_LIMITS.clear()
     _CONFIG_COLOR_LIMITS.update({k: float(v) for k, v in (cfg.get('color_limits') or {}).items()})

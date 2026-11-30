@@ -80,12 +80,22 @@ chunk_output_dir () {
 
 chunk_done () {
     # $1: chunk index -> succeeds if extraction finished: run_step3 writes the
-    # per-day parquet(s) and removes the per-date _tmp cache on success. This
-    # checks the actual artifact rather than a log string, so it is correct no
-    # matter which job (original or an auto-resubmitted one) produced it.
+    # per-day parquet(s) on success. This checks the actual artifact rather
+    # than a log string, so it is correct no matter which job (original or an
+    # auto-resubmitted one) produced it.
+    #
+    # NOTE: we do NOT require "$dir/_tmp" to be absent. _tmp is only removed
+    # by the specific process invocation that performs the final merge (see
+    # quaver_extract.py); leftover per-date cache files from an earlier,
+    # separately-resubmitted attempt on the same output_path can linger
+    # indefinitely even after a later attempt successfully wrote the final
+    # day*.parquet files. Requiring _tmp to be gone made this check perma-fail
+    # on otherwise-complete chunks, causing an endless resubmit loop that
+    # always gave up after 5 rounds (seen 2026-11-21 on mx10ff/tp24 europe +
+    # nhextrop regions).
     local dir
     dir=$(chunk_output_dir "$1")
-    [[ ! -d "$dir/_tmp" ]] && compgen -G "$dir/"'*_day*.parquet' > /dev/null
+    compgen -G "$dir/"'*_day*.parquet' > /dev/null
 }
 
 orphan_job_for_chunk () {

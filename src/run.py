@@ -496,6 +496,22 @@ def main():
                         print(f"\nERROR: No ensemble data files found: {ens_out / ens_pattern}")
                         raise FileNotFoundError(f"No ensemble parquet files in {ens_out}")
 
+                    # filter.lead_times (hours) restricts which forecast-day files are
+                    # scored/plotted — e.g. [24,72,120,168,240] -> days 1,3,5,7,10. Applied
+                    # here (not in filter.py) because extraction already aggregates each
+                    # day's 6-hourly steps into one row per station/date before scoring.
+                    _lead_times_cfg = config.get('filter', {}).get('lead_times')
+                    if _lead_times_cfg:
+                        _allowed_days = {int(_h) // 24 for _h in _lead_times_cfg}
+                        _before = len(ens_day_files)
+                        ens_day_files = [
+                            _f for _f in ens_day_files
+                            if (_m0 := _re.search(r'_day(\d+)\.parquet$', _f.name))
+                            and int(_m0.group(1)) in _allowed_days
+                        ]
+                        print(f"\n  filter.lead_times={_lead_times_cfg} -> forecast days "
+                              f"{sorted(_allowed_days)} ({_before} -> {len(ens_day_files)} day files)")
+
                     print(f"\n  Found {len(ens_day_files)} ensemble day files")
                     print("  Streaming one file at a time to minimise peak memory usage")
 
