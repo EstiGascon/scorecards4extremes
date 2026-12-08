@@ -171,3 +171,8 @@ plot:
   dpi: 150                     # output resolution in dots-per-inch
   format: "png"                # output file type: png | pdf | svg
   # forecast_days: [1, 3, 5]   # optional: restrict heatmaps to these lead days (default: all scored days)
+  line_plots:                  # both models as lines vs lead time / season -> <output_directory>/line_plots/
+    enabled: true              # default true
+    # scores: [twCRPS, CRPSS, BSS, tw_quantile_score, event_rate]   # default per mode; "all" = every score
+    #   deterministic default: [ETS, PSS, twMAE, bias, event_rate]
+    # season_plot_days: [1, 3, 5, 7, 10]   # columns of the score-vs-season figure (default shown)

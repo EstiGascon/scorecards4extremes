@@ -90,12 +90,13 @@ scorecards4extremes/
 │   └── season_utils.py             ← Season masking helpers
 │
 ├── diagnostics/                    ← Standalone diagnostic and visualisation tools
-│   ├── diagnose_extremes.py        ← Comprehensive single-condition diagnostic (9 figures)
-│   ├── diagnose_det_extremes_simple.py ← Quick 3-panel deterministic diagnostic
-│   ├── diagnose_ens_extremes.py    ← Comprehensive ensemble diagnostic (twCRPS vs quantile score)
-│   ├── plot_qq_extremes.py         ← Q-Q plot with warm + cold zoom panels
-│   ├── plot_qq.py                  ← Full-range Q-Q plot
-│   └── plot_station_diagnostics.py ← Per-station spatial maps (mode auto-detected)
+│   ├── deterministic/diagnose_extremes.py        ← Comprehensive single-condition diagnostic (9 figures)
+│   ├── deterministic/diagnose_det_extremes_simple.py ← Quick 3-panel deterministic diagnostic
+│   ├── ensemble/diagnose_ens_extremes.py         ← Comprehensive ensemble diagnostic (twCRPS vs quantile score)
+│   ├── qq/plot_qq_extremes.py                    ← Q-Q plot with warm + cold zoom panels
+│   ├── qq/plot_qq.py                             ← Full-range Q-Q plot
+│   ├── stations/plot_station_diagnostics.py      ← Per-station spatial maps (mode auto-detected)
+│   └── verification/plot_score_lines.py          ← Score lines vs lead time / season from result CSVs
 │
 ├── analysis/                       ← One-off analysis and figure scripts
 │
@@ -285,6 +286,9 @@ plot:
   dpi: 300                 # output resolution (dots per inch)
   format: "png"            # png | pdf | svg
   # forecast_days: [1, 3, 5]  # optional: restrict heatmaps to these lead days
+  line_plots:              # score lines vs lead time / season (see below)
+    enabled: true
+    # scores: [twCRPS, CRPSS, BSS, tw_quantile_score, event_rate]
 ```
 
 ---
@@ -534,6 +538,9 @@ All options live under the `plot:` block. Only these keys are read — any other
 | `format` | `"png"` / `"pdf"` / `"svg"` | `"png"` | Output file type. Use `pdf`/`svg` for scalable vector figures. |
 | `forecast_days` | list of ints, e.g. `[1, 3, 5]` | all scored days | Restrict the heatmap columns to these lead days. Omit to show every day that was scored. |
 | `color_limits` | mapping, e.g. `{twMAE: 20}` or `{default: 20}` | built-in per score (e.g. twMAE ±50%) | Symmetric colourbar range (±%) of the % difference heatmaps, per score name; `default` applies to every score not listed. Use a narrower range when differences are small. |
+| `line_plots.enabled` | `true` / `false` | `true` | Draw the score line plots (below) into `<output_directory>/line_plots/`. |
+| `line_plots.scores` | list of score names, or `"all"` | ensemble: `[twCRPS, CRPSS, BSS, tw_quantile_score, event_rate]`; deterministic: `[ETS, PSS, twMAE, bias, event_rate]` | Scores drawn as line plots (two figures per score). Names not present in the results are skipped with a message. |
+| `line_plots.season_plot_days` | list of ints | `[1, 3, 5, 7, 10]` (those available) | Forecast days shown as columns of the score-vs-season figure. |
 
 #### What gets produced
 
@@ -543,6 +550,10 @@ With `heatmap_style: "smooth"` a typical run writes, per season:
 |------|---------|
 | `heatmap_smooth_panel_<var>_<m1>_vs_<m2>_<season>.<fmt>` | 4-panel summary scorecard (the headline figure) |
 | `heatmap_smooth_<score>_<var>_<m1>_vs_<m2>_<season>.<fmt>` | one per-score heatmap for each available score |
+| `line_plots/lines_vs_leadtime_<score>_<var>[_<thr>].<fmt>` | both models vs forecast day; rows = terrain classes (or regions), columns = seasons |
+| `line_plots/lines_vs_season_<score>_<var>[_<thr>].<fmt>` | both models vs season; rows = terrain classes, columns = `season_plot_days` (only with ≥ 2 seasons) |
+
+In the line plots the model2 marker is filled where the model2 − model1 difference is significant (95 % bootstrap) and open otherwise. `event_rate` is the observed event frequency (n_exceedances / n_samples); for deterministic runs the forecast event frequency of each model, reconstructed from POD, PSS and FAR, is drawn as dashed lines. Line plots are drawn after the heatmaps and a failure in them only prints a warning.
 
 The 4-panel headline figure contains:
 
@@ -550,8 +561,8 @@ The 4-panel headline figure contains:
 |-------|-------|----------------|
 | A | twCRPS (ensemble) / twMAE (deterministic) | Overall threshold-weighted error |
 | B | TW Spread/Skill Ratio (ensemble) / twRMSE (deterministic) | Reliability / spread |
-| C | twQS at mid-tail level (q95 / q05) | Tail calibration at moderate extreme |
-| D | twQS at extreme-tail level (q99 / q01) | Tail calibration at the extreme |
+| C | twQS at the middle level present (q095 / q005 with the default levels) | Tail calibration at moderate extreme |
+| D | twQS at the most extreme level present (q098 / q002 with the default levels) | Tail calibration at the extreme |
 
 Positive values (green) indicate model 1 is better than model 2. The colorscale is symmetric ±20%.
 
@@ -1844,6 +1855,35 @@ python diagnostics/stations/plot_station_diagnostics.py ./extracted_points/2t \
   --forecast-day 3 --model1-name ifs_oper --model2-name iekm \
   --output-dir ./plots/station_diagnostics/2t_cold
 ```
+
+### `diagnostics/verification/plot_score_lines.py` — Score lines vs lead time and season
+
+Re-plots the score line plots of Step 9 (see *What gets produced* in the plotting section) for a results directory that already exists, from its `scores_by_leadtime_*.csv` files. No recomputation and no extracted data are needed. The plotting code is in `src/line_plots.py`, shared with Step 9, so both give identical figures; the tool was originally contributed on the CAMS branch.
+
+- `lines_vs_leadtime_<score>_<tag>`: score against forecast day; rows = terrain classes, columns = seasons.
+- `lines_vs_season_<score>_<tag>`: score against season; rows = terrain classes, columns = selected forecast days (only when the results contain at least two seasons).
+
+`<tag>` is the variable plus the threshold label of the file names (e.g. `10ff_12.0ms`); a directory holding several thresholds gives one set of figures per threshold. With `--config`, `filter.lead_times` and the `plot.line_plots` block of that config are applied as in the pipeline.
+
+```bash
+# Model names, variable, mode and area taken from the pipeline config
+python diagnostics/verification/plot_score_lines.py \
+  results/mx2t_ens_quaver_p99obsclim_aifsvsifs_fullyear \
+  --config configs/ensemble/config_mx2t_ens_quaver_p99obsclim_aifsvsifs_fullyear.yaml
+
+# Without a config: give the names explicitly; all scores
+python diagnostics/verification/plot_score_lines.py results/<run> --names ifs aifs --scores all
+```
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--config` | — | Pipeline YAML; supplies model names (`read_data.forecast_model1/2.name`), `variable`, `mode`, `filter.area` (title), `filter.lead_times` and `plot.line_plots` |
+| `--variable` | from config / file names | Restrict to one variable when the directory holds several |
+| `--names FC1 FC2` | `fc1 fc2` | Legend labels (override the config) |
+| `--scores` | default list for the mode (as in Step 9) | Score names, or `all` for every score in the CSVs |
+| `--season-days` | `1 3 5 7 10` (those available) | Columns of the score-vs-season figure |
+| `--outdir` | `<results_dir>/line_plots` | Output directory |
+| `--format`, `--dpi` | `png`, `150` | Figure format and resolution |
 
 ### `scripts/plot_combined_regions.py` — NH-orography + tropics in one scorecard
 

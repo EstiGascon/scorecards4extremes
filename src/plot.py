@@ -1577,5 +1577,14 @@ def run_step9(config, data_or_results, threshold_value, output_dir, model_names,
                 plot_summary(data, results['by_leadtime'], config['variable'], threshold_value, output_dir, model_names, orog_type, config=config)
             else:
                 print("\n  Skipping summary plot (raw data not available when loading from saved results)")
-    
+
+    # Line plots of both models vs lead time / season (plot.line_plots)
+    try:
+        import line_plots
+        _rl = data_or_results if isinstance(data_or_results, list) else [data_or_results]
+        _rl = [dict(r, season=r.get('season') or season) for r in _rl]
+        line_plots.run_from_results(config, _rl, output_dir, model_names)
+    except Exception as e:  # never let an optional figure stop the pipeline
+        print(f"\n  ⚠ Line plots skipped: {e}")
+
     print("\n✓ Step 9 complete")
