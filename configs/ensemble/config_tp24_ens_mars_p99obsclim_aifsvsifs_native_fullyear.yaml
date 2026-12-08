@@ -16,15 +16,22 @@
 # reusing the same cache dir as the regridded job would silently serve
 # 0.25-degree data for a "native grid" request. Kept separate deliberately.
 #
-# Expect this to be SLOW and possibly very large: full 365-date x 2-model
+# Expect this to be SLOW and possibly very large: full-year x 2-model
 # native-grid retrieval, same tape-recall bottleneck seen in every other live
 # MARS job this session. Cached in /ec/vol/destine2 (300TB free) to avoid the
 # disk-quota failure that hit the original destine-volume attempt.
+#
+# UPDATED 2026-11-10: end_date capped at 2026-05-31 (was 2026-07-01) so the
+# period ends at the close of MAM 2026 rather than running into JJA 2026.
+# AIFS-ENS changes model version shortly after 2026-03-19, so the MAM 2026
+# portion of this series uses a DIFFERENT AIFS-ENS model version than the
+# JJA 2025/SON 2025/DJF 2025-26 portion — not strictly like-for-like; flag
+# this in any resulting write-up. Season filter already included MAM.
 # ============================================================================
 
 variable: "tp24"
 start_date: "2025-07-02"
-end_date: "2026-07-01"
+end_date: "2026-05-31"
 mode: "ensemble"
 backend: "local"
 steps: [24, 48, 72, 96, 120, 144, 168, 192, 216, 240]

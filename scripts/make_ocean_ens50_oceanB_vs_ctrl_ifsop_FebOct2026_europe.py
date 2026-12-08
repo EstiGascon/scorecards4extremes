@@ -50,8 +50,8 @@ START, END = "2026-02-02", "2026-10-28"
 STEPS_6H = list(range(6, 241, 6))
 LEAD_DAYS_H = [24, 72, 120, 168, 240]  # days 1, 3, 5, 7, 10
 ORO_RANGES = {"flat": [0, 40], "hilly": [40, 120], "complex": [120, 3000]}
-UPPER_QS = ["tw_quantile_score_q099", "tw_quantile_score_q0995", "tw_quantile_score_q0999"]
-LOWER_QS = ["tw_quantile_score_q001", "tw_quantile_score_q0005", "tw_quantile_score_q0001"]
+UPPER_QS = ["tw_quantile_score_q090", "tw_quantile_score_q095", "tw_quantile_score_q098"]
+LOWER_QS = ["tw_quantile_score_q010", "tw_quantile_score_q005", "tw_quantile_score_q002"]
 
 AUX = {
     "rd": {"lsm_path": "/ec/vol/destine/continuous_evaluation/aifs_lsm.grib",

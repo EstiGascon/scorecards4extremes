@@ -1,6 +1,6 @@
 # ============================================================================
 # Ensemble MARS (METHOD 2): tp24 — 99th percentile obs climatology (heavy precip)
-# 0.25° REGRID (conservative interpolation) — TRUNCATED to AIFS-ENS availability
+# 0.25° REGRID (conservative interpolation) — FULL YEAR incl. MAM 2026
 # ============================================================================
 # Ensemble counterpart of the deterministic
 # config_tp24_method2_marsstvl_p99obsclim_ifsvsaifs_fullyear_regrid025.yaml
@@ -14,12 +14,13 @@
 # This is why config_tp24_ens_mars_p99obsclim_aifsvsifs_BACKWARD.yaml
 # (job 35315368) failed for all 115 backward dates.
 #
-# So this job covers ONLY the achievable overlap with the det comparison:
-# 2025-07-02 -> 2026-03-08 (~8 months, not a full year). MAM is dropped from
-# the season split below because that window only contributes ~8 sparse days
-# (2026-03-01 -> 2026-03-08) of MAM-labelled data — not a meaningful sample.
-# DJF/JJA/SON are still scored (JJA is missing June but July+August are fully
-# sampled).
+# UPDATED 2026-11-10: end_date extended 2026-03-08 -> 2026-05-31 and MAM added
+# to the season list, to get a real MAM 2026 season instead of the ~8 sparse
+# days previously available. AIFS-ENS changes model version shortly after
+# 2026-03-19, so the MAM 2026 portion of this series uses a DIFFERENT AIFS-ENS
+# model version than the JJA 2025/SON 2025/DJF 2025-26 portion — not strictly
+# like-for-like; flag this in any resulting write-up. Capped at 2026-05-31
+# (end of MAM) to avoid double-counting JJA under two model versions.
 #
 # Retrieves regridded to 0.25/0.25 with conservative (grid-box-average)
 # interpolation, matching the deterministic regrid comparison.
@@ -27,7 +28,7 @@
 
 variable: "tp24"
 start_date: "2025-07-02"
-end_date: "2026-03-08"
+end_date: "2026-05-31"
 mode: "ensemble"
 backend: "local"
 steps: [24, 48, 72, 96, 120, 144, 168, 192, 216, 240]
@@ -118,7 +119,7 @@ auxiliary_fields:
 # ============================================================================
 filter:
   lead_times: null
-  season: ["DJF", "JJA", "SON"]      # MAM excluded: only ~8 sparse days in range
+  season: ["DJF", "MAM", "JJA", "SON"]      # MAM now included (2026-11-10 update); note MAM 2026 is a different AIFS-ENS model version than the rest
   orography_type: ["low", "mid", "high"]
   orography_ranges:
     low:  [0, 40]

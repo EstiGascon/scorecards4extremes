@@ -1,0 +1,42 @@
+CHUNK 39065585 config_mx2t_ens50_quaver_p99obsclim_oceanBvsctrl_FebOct2026_europe chunk0
+CHUNK 39065587 config_mx2t_ens50_quaver_p99obsclim_oceanBvsctrl_FebOct2026_europe chunk1
+CHUNK 39065589 config_mx2t_ens50_quaver_p99obsclim_oceanBvsctrl_FebOct2026_europe chunk2
+WATCHER 39065590 config_mx2t_ens50_quaver_p99obsclim_oceanBvsctrl_FebOct2026_europe
+CHUNK 39065594 config_mx2t_ens50_quaver_p99obsclim_oceanBvsifsop_FebOct2026_europe chunk0
+CHUNK 39065595 config_mx2t_ens50_quaver_p99obsclim_oceanBvsifsop_FebOct2026_europe chunk1
+CHUNK 39065596 config_mx2t_ens50_quaver_p99obsclim_oceanBvsifsop_FebOct2026_europe chunk2
+WATCHER 39065597 config_mx2t_ens50_quaver_p99obsclim_oceanBvsifsop_FebOct2026_europe
+RESUBMIT 39603916 config_mn2t_ens50_quaver_p1obsclim_oceanBvsctrl_FebOct2026_europe (fixes failed 39409502: wrong p99obsclim filename; reused mx2t extraction via existing symlinks, S4E_REQUIRE_EXTRACTED=1)
+PREFETCH 39621057 config_mx2t_ens50_quaver_p99obsclim_oceanBvsifsop_FebOct2026_europe_chunk2 2026-09-24..2026-10-05
+PREFETCH 39621060 config_mx2t_ens50_quaver_p99obsclim_oceanBvsifsop_FebOct2026_europe_chunk2 2026-10-06..2026-10-17
+PREFETCH 39620563 config_mx2t_ens50_quaver_p99obsclim_oceanBvsifsop_FebOct2026_europe_chunk2 2026-10-18..2026-10-28
+
+# 2026-11-14: chunk1 & chunk2 were CANCELLED by SLURM's 48h (nf QOS) wall-clock cap
+# (AdminComment: cancelled_by_root_TIME_LIMIT), NOT a code failure. Per-date tmp
+# cache preserved all completed dates (chunk1: 98/103, chunk2: 31/58 incl. prefetch
+# hits). Resubmitted as dependency chains (each link resumes from cache; a link
+# that starts after the chunk is already fully done is a fast no-op).
+RESUBMIT-CHAIN chunk1: 39800629 -> 39800630
+RESUBMIT-CHAIN chunk2: 39800631 -> 39800632 -> 39800633
+PREFETCH-SAFETYNET pilot: 39620563 -> 39800666
+PREFETCH-SAFETYNET H1: 39621057 -> 39800670
+PREFETCH-SAFETYNET H2: 39621060 -> 39800672
+WATCHER 39800809 config_mx2t_ens50_quaver_p99obsclim_oceanBvsifsop_FebOct2026_europe (resubmitted, tracks 39065594,39800630,39800633)
+
+# 2026-11-15: replot-only (skip_scoring_if_exists detects existing scores CSVs,
+# jumps straight to plotting) picking up updated plot.py color_limits (Brier 20->30, twCRPS 50->30).
+# lead_times already restricted to days 1,3,5,7,10 (24/72/120/168/240h) in all 4 configs.
+REPLOT 30139141 config_mx2t_ens50_quaver_p99obsclim_oceanBvsctrl_FebOct2026_europe
+REPLOT 30139144 config_mn2t_ens50_quaver_p1obsclim_oceanBvsctrl_FebOct2026_europe
+REPLOT 30139145 config_mx2t_ens50_quaver_p99obsclim_oceanBvsifsop_FebOct2026_europe
+REPLOT 30139146 config_mn2t_ens50_quaver_p1obsclim_oceanBvsifsop_FebOct2026_europe
+
+# 2026-11-15: fixed real bug in src/run.py STEP4(ensemble/quaver_extract) -- filter.lead_times
+# was never actually applied to restrict which forecast-day files get scored/plotted (it
+# only filtered src/filter.py's raw 'step' column, which no longer exists after extraction
+# aggregates to one row per day). Added explicit day-file filtering keyed off
+# filter.lead_times (hours -> day = h//24). Previous plots showed all 10 days, not 1,3,5,7,10.
+FIX-RERUN 30166015 config_mx2t_ens50_quaver_p99obsclim_oceanBvsctrl_FebOct2026_europe
+FIX-RERUN 30166016 config_mn2t_ens50_quaver_p1obsclim_oceanBvsctrl_FebOct2026_europe
+FIX-RERUN 30166018 config_mx2t_ens50_quaver_p99obsclim_oceanBvsifsop_FebOct2026_europe
+FIX-RERUN 30166019 config_mn2t_ens50_quaver_p1obsclim_oceanBvsifsop_FebOct2026_europe

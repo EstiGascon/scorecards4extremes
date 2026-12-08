@@ -1,0 +1,123 @@
+# ============================================================================
+# DETERMINISTIC (quaver_extract) -- tp24 SEEPS, IFS oper (model 1) vs iekm (model 2)
+# Day 3, NH extratropics, inits 2025-03-29..2026-03-28 (valid Apr 2025 - Mar 2026).
+# SEEPS over ALL 24 h accumulations (dry / light / heavy), climatology per station
+# and calendar month from the 2005-2024 obs climatology files (p1 = P(tp <= 0.2 mm),
+# light/heavy boundary at the (2+p1)/3 quantile); p1 outside [0.1, 0.85] excluded.
+# Only the 00-00 UTC window (step 72, 48-72 h) is scored: the climatology uses
+# 24 h totals ending at 00 UTC, so no averaging of overlapping windows.
+# Reuses the extraction of the p99obsclim day-3 AprMar2026 config (no retrieval).
+# The threshold block is kept only because the pipeline requires one; SEEPS ignores it.
+# ============================================================================
+
+variable: tp24
+start_date: '2025-03-29'
+end_date: '2026-03-28'
+mode: deterministic
+backend: quaver_extract
+forecast_days:
+- 3
+lead_time_frequency: 6
+skip_extraction_if_exists: true
+skip_scoring_if_exists: true
+read_data:
+  forecast_model1:
+    name: ifs_oper
+    source: quaver
+    unit_conversion_factor: 1000.0
+    quaver:
+      class: od
+      expver: '0001'
+      stream: oper
+      type: fc
+  forecast_model2:
+    name: iekm
+    source: quaver
+    unit_conversion_factor: 1000.0
+    quaver:
+      class: rd
+      expver: iekm
+      stream: oper
+      type: fc
+  observation_source: quaver
+  quaver_obs:
+    sources:
+    - synop
+    - hdobs
+preprocess:
+  wind_speed_from_components: false
+  lapse_rate_correction: false
+  lapse_rate: -0.0065
+  precipitation_accumulation_hours: 24
+extract_points:
+  output_path: ./extracted_points/tp24_method3_quaverextract_p99obsclim_ifsvsiekm_day3_AprMar2026_nhextrop
+  save_format: pandas
+  area: nh_extratropics
+  interpolation_method: nearest
+auxiliary_fields:
+  model1:
+    lsm_path: /ec/vol/destine/continuous_evaluation/lsm_tco1279.grib
+    orog_path: /ec/vol/destine/continuous_evaluation/hres_orog.grib
+  model2:
+    lsm_path: /ec/vol/destine/continuous_evaluation/lsm_tco2559.grib
+    orog_path: /ec/vol/destine/continuous_evaluation/destine_orog.grib
+  sdfor_path: /ec/vol/destine/continuous_evaluation/sdfor_tco1279.grib
+filter:
+  lead_times:
+  - 72
+  season: null
+  orography_type:
+  - flat
+  - hilly
+  - complex
+  orography_ranges:
+    flat:
+    - 0
+    - 40
+    hilly:
+    - 40
+    - 120
+    complex:
+    - 120
+    - 3000
+  remove_coastal_stations: true
+  coastal_lsm_threshold: 0.9
+  min_valid_precipitation: 0.0
+  max_valid_precipitation: 800.0
+threshold:
+  method: local_obs_climatology
+  event_type: above
+  local_obs_climatology:
+    path: ./obs_clim_local
+    parameter: tp
+    percentile: 99
+    window_days: 1
+    n_years: 20
+    first_year: 2005
+    last_year: 2024
+    min_availability_pct: 65
+scores:
+  deterministic:
+  - SEEPS
+  stratify_by:
+  - lead_time
+  seeps:
+    climatology: local_obs_climatology
+    dry_threshold: 0.2
+bootstrap:
+  enabled: true
+  n_samples: 200
+  confidence_level: 0.95
+save:
+  output_directory: ./results/tp24_method3_quaverextract_SEEPS_ifsvsiekm_day3_AprMar2026_nhextrop
+  save_scores_csv: true
+  save_forecast_obs_pairs: false
+plot:
+  heatmap_style: smooth
+  enabled: true
+  dpi: 300
+  format: png
+  color_limits:
+    ETS: 30
+    PSS: 30
+    twMAE: 30

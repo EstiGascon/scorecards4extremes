@@ -1,0 +1,9 @@
+title: iekm vs IFS oper — Day 3 — NH Extratropics — 24 h precipitation SEEPS — valid Apr 2025 – Mar 2026
+forecast_day: 3
+output_dir: results/tp24_method3_quaverextract_SEEPS_ifsvsiekm_day3_AprMar2026_nhextrop
+variables:
+- config: configs/deterministic/config_tp24_method3_quaverextract_SEEPS_ifsvsiekm_day3_AprMar2026_nhextrop.yaml
+  label: 24 h precip (SEEPS)
+scores:
+- SEEPS
+color_limit: 6

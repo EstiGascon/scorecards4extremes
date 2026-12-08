@@ -107,6 +107,14 @@ echo "=========================================="
 # retries avoid an infinite loop on a genuinely broken config.
 S4E_RETRY_COUNT=${S4E_RETRY_COUNT:-0}
 S4E_MAX_RETRIES=${S4E_MAX_RETRIES:-3}
+# Metview/eccodes can also segfault (139) or abort (134) at interpreter exit,
+# AFTER the run has finished and written everything. Don't resubmit those.
+LOG="$PWD/scorecards_${SLURM_JOB_ID}.out"
+if [[ ($exit_code -eq 139 || $exit_code -eq 134) && -f "$LOG" ]] \
+        && grep -qE "WORKFLOW COMPLETE|extraction_only=true .* stopping after extraction" "$LOG"; then
+    echo "Crash (exit $exit_code) happened after the run completed -- outputs are intact, not resubmitting."
+    exit 0
+fi
 if [[ $exit_code -ne 0 && $S4E_RETRY_COUNT -lt $S4E_MAX_RETRIES ]]; then
     next_retry=$((S4E_RETRY_COUNT + 1))
     echo "Non-zero exit — auto-resubmitting (retry ${next_retry}/${S4E_MAX_RETRIES})..."

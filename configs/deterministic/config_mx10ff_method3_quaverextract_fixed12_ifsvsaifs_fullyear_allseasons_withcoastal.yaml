@@ -1,0 +1,120 @@
+# mx10ff (daily max of 6-hourly 10 m wind) — FIXED 12 m/s threshold twin of
+# config_mx10ff_method3_quaverextract_p99obsclim_ifsvsaifs_fullyear_allseasons_withcoastal.yaml
+# (2026-11-11 recompute). Same variable/models/period/steps, so it reuses the
+# SAME already-extracted data (extract_points.output_path points at the p99
+# config's extraction dir) via skip_extraction_if_exists — only the threshold
+# and scoring/plotting are recomputed.
+# Threshold: fixed 12 m/s (matches the existing fixed12 naming convention used
+# elsewhere in this repo, e.g. config_mx10ff_local_fixed12_ifsvsaifs_fullyear_d1to5.yaml).
+
+variable: mx10ff
+start_date: '2025-07-02'
+end_date: '2026-07-01'
+mode: deterministic
+backend: quaver_extract
+forecast_days:
+- 1
+- 2
+- 3
+- 4
+- 5
+- 6
+- 7
+- 8
+- 9
+- 10
+lead_time_frequency: 6
+skip_extraction_if_exists: true
+skip_scoring_if_exists: false
+read_data:
+  forecast_model1:
+    name: ifs_oper
+    source: quaver
+    unit_conversion_factor: 1.0
+    quaver:
+      class: od
+      expver: '0001'
+      stream: oper
+      type: fc
+  forecast_model2:
+    name: aifs1.0_oper
+    source: quaver
+    unit_conversion_factor: 1.0
+    quaver:
+      class: ai
+      expver: '0001'
+      stream: oper
+      type: fc
+  observation_source: quaver
+  quaver_obs:
+    sources:
+    - synop
+    - hdobs
+preprocess:
+  wind_speed_from_components: false
+  lapse_rate_correction: false
+  lapse_rate: -0.0065
+  precipitation_accumulation_hours: null
+extract_points:
+  output_path: ./extracted_points/mx10ff_method3_quaverextract_p99obsclim_ifsvsaifs_fullyear_allseasons_withcoastal
+  save_format: pandas
+  area: europe
+  interpolation_method: nearest
+auxiliary_fields:
+  model1:
+    lsm_path: /ec/vol/destine/continuous_evaluation/lsm_tco1279.grib
+    orog_path: /ec/vol/destine/continuous_evaluation/hres_orog.grib
+  model2:
+    lsm_path: /ec/vol/destine/continuous_evaluation/aifs_lsm.grib
+    orog_path: /ec/vol/destine/continuous_evaluation/aifs_orog.grib
+  sdfor_path: /ec/vol/destine/continuous_evaluation/sdfor_tco1279.grib
+filter:
+  lead_times: null
+  season: null
+  orography_type:
+  - flat
+  - hilly
+  - complex
+  orography_ranges:
+    flat:
+    - 0
+    - 40
+    hilly:
+    - 40
+    - 120
+    complex:
+    - 120
+    - 3000
+  remove_coastal_stations: false
+  coastal_lsm_threshold: 0.9
+  min_valid_wind_speed: 0.0
+  max_valid_wind_speed: 100.0
+threshold:
+  method: fixed
+  event_type: above
+  fixed:
+    value: 12.0
+    event_type: above
+scores:
+  deterministic:
+  - ETS
+  - PSS
+  - POD
+  - FAR
+  - twMAE
+  - twRMSE
+  - bias
+  - mae
+  - rmse
+  stratify_by:
+  - lead_time
+bootstrap:
+  enabled: true
+  n_samples: 200
+  confidence_level: 0.95
+save:
+  output_directory: ./results/mx10ff_method3_quaverextract_fixed12_ifsvsaifs_fullyear_allseasons_withcoastal
+  save_scores_csv: true
+  save_forecast_obs_pairs: false
+plot:
+  heatmap_style: smooth

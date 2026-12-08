@@ -10,13 +10,17 @@
 #   Reference model : operational IFS-ENS  (ifsens4aifs, od/enfo/1)
 #   Evaluated model : operational AIFS-ENS (aifs_ens,    ai/enfo/1)
 #
-# DATA-AVAILABILITY / PERIOD NOTE (mirrors config_mx2t_ens_quaver_p99obsclim_aifsvsifs_fullyear.yaml):
+# DATA-AVAILABILITY / PERIOD NOTE (updated 2026-11-10 to add MAM):
 #  * START capped at 2025-07-02 — operational AIFS-ENS (ai/enfo/1) only becomes
-#    available from ~mid-2025; cannot go back further.
-#  * END capped at 2026-03-19 (matches the deterministic mn2t fullyear period).
-#    Summer 2026 is deliberately EXCLUDED: different AIFS-ENS model version.
-#  * MAM DROPPED from the season list — within 2025-07-02 -> 2026-03-19 it has
-#    only ~19 sparse days (1-19 Mar 2026), too few to score meaningfully.
+#    available from ~mid-2025; cannot go back further (live MARS probe
+#    2026-09-11 reconfirmed no AIFS-ENS data before 2025-07-02, so MAM 2025 is
+#    unusable).
+#  * END EXTENDED to 2026-05-31 (was 2026-03-19) to capture a real MAM 2026
+#    season. NOTE: AIFS-ENS changes model version shortly after 2026-03-19, so
+#    MAM 2026 uses a DIFFERENT AIFS-ENS model version than JJA/SON/DJF — not
+#    strictly like-for-like; flag in any write-up. Capped at 2026-05-31 (end
+#    of MAM) to avoid double-counting JJA under two model versions.
+#  * All four seasons now included: DJF/MAM/JJA/SON.
 #
 # 6-hourly steps out to day 10 (240h) give the sub-daily 2t needed for the
 # mn2t daily-min aggregation at scoring time.
@@ -26,7 +30,7 @@
 
 variable: "mn2t"
 start_date: "2025-07-02"
-end_date: "2026-03-19"
+end_date: "2026-05-31"
 mode: "ensemble"
 backend: "quaver_extract"
 steps: [6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 102, 108, 114, 120, 126, 132, 138, 144, 150, 156, 162, 168, 174, 180, 186, 192, 198, 204, 210, 216, 222, 228, 234, 240]
@@ -110,7 +114,7 @@ auxiliary_fields:
 # ============================================================================
 filter:
   lead_times: null
-  season: ["DJF", "JJA", "SON"]      # MAM excluded: only ~19 sparse days in 2025-07-02 -> 2026-03-19 window
+  season: ["DJF", "MAM", "JJA", "SON"]      # MAM now included (2026-11-10 update); note MAM 2026 is a different AIFS-ENS model version than the rest
   orography_type: ["flat", "hilly", "complex"]
   orography_ranges:
     flat:    [0, 40]

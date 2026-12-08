@@ -31,16 +31,15 @@ _DETERMINISTIC_SCORES = ['ETS', 'PSS', 'SEDI', 'EDI', 'POD', 'FAR',
                          'twMAE', 'twMAE_hits', 'twMAE_misses', 'twMAE_FA',
                          'twMAE_hit_mae', 'twMAE_miss_severity', 'twMAE_fa_severity',
                          'twRMSE', 'bias', 'mae', 'rmse', 'correlation', 'SEEPS']
-# Per-level tw_quantile_score keys: tw_quantile_score_q001/q005/q010 (below)
-# and tw_quantile_score_q090/q095/q098/q099 (above) are the LEGACY default/override
-# levels (kept so old results/configs still plot). q0001/q0005/q0995/q0999 are the
-# current default deep-tail levels (at-or-beyond the extreme threshold's own
-# percentile; see src/ens_scores.py::_TW_QS_ALPHAS). The mean summary key is
-# tw_quantile_score. All are registered so _detect_plottable_scores finds them.
+# Per-level tw_quantile_score keys. Current default levels (src/ens_scores.py::
+# _TW_QS_ALPHAS): q090/q095/q098 (upper tail) and q010/q005/q002 (lower tail).
+# q099/q0995/q0999 and q001/q0005/q0001 were the default until 2026-12-07 and are
+# kept so existing results still plot. The mean summary key is tw_quantile_score.
+# All are registered so _detect_plottable_scores finds them.
 _TW_QS_LEVEL_SCORES = [
-    'tw_quantile_score_q001', 'tw_quantile_score_q005', 'tw_quantile_score_q010',
+    'tw_quantile_score_q002', 'tw_quantile_score_q005', 'tw_quantile_score_q010',
     'tw_quantile_score_q090', 'tw_quantile_score_q095', 'tw_quantile_score_q098',
-    'tw_quantile_score_q099',
+    'tw_quantile_score_q001', 'tw_quantile_score_q099',
     'tw_quantile_score_q0001', 'tw_quantile_score_q0005',
     'tw_quantile_score_q0995', 'tw_quantile_score_q0999',
 ]
@@ -132,18 +131,19 @@ _SCORE_DISPLAY_NAMES = {
     'count_hits_pct':          'Hit count (% of cases, no magnitude)',
     'count_misses_pct':        'Miss count (% of cases, no magnitude)',
     'count_FA_pct':            'False Alarm count (% of cases, no magnitude)',
-    'tw_quantile_score':       'twQS (mean, extreme tail)',
-    'tw_quantile_score_q001':  'twQS \u03b1=0.01 (cold extreme)',
-    'tw_quantile_score_q005':  'twQS \u03b1=0.05 (cold extreme)',
-    'tw_quantile_score_q010':  'twQS \u03b1=0.10 (cold extreme)',
-    'tw_quantile_score_q090':  'twQS \u03b1=0.90 (warm extreme)',
-    'tw_quantile_score_q095':  'twQS \u03b1=0.95 (warm extreme)',
-    'tw_quantile_score_q098':  'twQS \u03b1=0.98 (warm extreme)',
-    'tw_quantile_score_q099':  'twQS \u03b1=0.99 (warm extreme)',
-    'tw_quantile_score_q0001': 'twQS \u03b1=0.001 (deep cold extreme)',
-    'tw_quantile_score_q0005': 'twQS \u03b1=0.005 (deep cold extreme)',
-    'tw_quantile_score_q0995': 'twQS \u03b1=0.995 (deep warm extreme)',
-    'tw_quantile_score_q0999': 'twQS \u03b1=0.999 (deep warm extreme)',
+    'tw_quantile_score':       'twQS (mean over \u03b1 levels)',
+    'tw_quantile_score_q0001': 'twQS \u03b1=0.001 (lower tail)',
+    'tw_quantile_score_q0005': 'twQS \u03b1=0.005 (lower tail)',
+    'tw_quantile_score_q001':  'twQS \u03b1=0.01 (lower tail)',
+    'tw_quantile_score_q002':  'twQS \u03b1=0.02 (lower tail)',
+    'tw_quantile_score_q005':  'twQS \u03b1=0.05 (lower tail)',
+    'tw_quantile_score_q010':  'twQS \u03b1=0.10 (lower tail)',
+    'tw_quantile_score_q090':  'twQS \u03b1=0.90 (upper tail)',
+    'tw_quantile_score_q095':  'twQS \u03b1=0.95 (upper tail)',
+    'tw_quantile_score_q098':  'twQS \u03b1=0.98 (upper tail)',
+    'tw_quantile_score_q099':  'twQS \u03b1=0.99 (upper tail)',
+    'tw_quantile_score_q0995': 'twQS \u03b1=0.995 (upper tail)',
+    'tw_quantile_score_q0999': 'twQS \u03b1=0.999 (upper tail)',
 }
 
 # Per-score colorbar limits (±%) for heatmaps.
@@ -166,6 +166,7 @@ _SCORE_COLOR_LIMITS = {
     'spread_skill_ratio':          50,
     'tw_quantile_score':      20,
     'tw_quantile_score_q001': 20,
+    'tw_quantile_score_q002': 20,
     'tw_quantile_score_q005': 20,
     'tw_quantile_score_q010': 20,
     'tw_quantile_score_q090': 20,
@@ -1178,24 +1179,16 @@ def create_smooth_panel_heatmap(all_results, variable, threshold_value, output_d
         _thr_cfg = config.get('threshold', {})
         _event_type = _thr_cfg.get('event_type', 'above')
 
-    # Panel C/D keys depend on tail direction:
-    #   above → q095 (C) and q099 (D)
-    #   below → q005 (C) and q001 (D)
-    _mid_key  = 'tw_quantile_score_q095' if _event_type == 'above' else 'tw_quantile_score_q005'
-    _extr_key = 'tw_quantile_score_q099' if _event_type == 'above' else 'tw_quantile_score_q001'
-
-    # Fall back to whatever level is present if the preferred one is missing
+    # Panel C/D: middle and most extreme twQS level present in the results
+    # (current defaults: q095/q098 above, q005/q002 below; older results q0995/q0999).
     available_cols_check = all_results[0]['results']['by_leadtime'].columns
-    _all_level_keys = sorted(
-        c[:-4] for c in available_cols_check
-        if c.startswith('tw_quantile_score_q') and c.endswith('_fc1')
-    )
-    if f'{_mid_key}_fc1' not in available_cols_check and _all_level_keys:
-        # pick the second-most-extreme level available
-        _mid_key = _all_level_keys[-2] if len(_all_level_keys) >= 2 else _all_level_keys[0]
-    if f'{_extr_key}_fc1' not in available_cols_check and _all_level_keys:
-        # pick the most-extreme level available
-        _extr_key = _all_level_keys[-1]
+    _levels = sorted(
+        (c[:-4] for c in available_cols_check
+         if c.startswith('tw_quantile_score_q') and c.endswith('_fc1')),
+        key=lambda k: (lambda d: int(d) / (100 if len(d) == 3 else 1000))(k.split('_q')[-1]),
+        reverse=(_event_type == 'above'))          # most extreme first
+    _extr_key = _levels[0] if _levels else 'tw_quantile_score_q098'
+    _mid_key = _levels[1] if len(_levels) > 1 else _extr_key
 
     # Panel order: A=twCRPS, B=spread-skill, C=twQS mid-tail, D=twQS extreme-tail
     PANEL_SCORES = ['twCRPS', 'extreme_spread_skill_ratio', _mid_key, _extr_key]

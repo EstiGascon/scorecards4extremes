@@ -4,8 +4,8 @@ Unit tests for the pure metric functions used by the diagnostics scripts.
 These cover the numerical cores that are easy to get subtly wrong and hard to
 eyeball in a plot:
 
-  * ``twcrps_score``            (diagnostics/ensemble/diagnose_twcrps_simple.py) — fair
-                                 threshold-weighted CRPS.
+  * ``twcrps_score``            fair threshold-weighted CRPS as computed by the
+                                 pipeline (chaining + src/ens_scores._fair_crps_numpy).
   * ``calculate_skill_scores`` (diagnostics/deterministic/diagnose_extremes.py) — POD/FAR/CSI/
                                  PSS/ETS from a contingency table.
   * ``threshold_conditional_mae`` / ``threshold_conditional_mse``
@@ -28,12 +28,21 @@ sys.path.insert(0, str(_REPO / "diagnostics"))
 sys.path.insert(0, str(_REPO / "diagnostics" / "ensemble"))
 sys.path.insert(0, str(_REPO / "diagnostics" / "deterministic"))
 
-from diagnose_twcrps_simple import twcrps_score  # noqa: E402
+sys.path.insert(0, str(_REPO / "src"))
+from ens_scores import _fair_crps_numpy  # noqa: E402
 from diagnose_extremes import (  # noqa: E402
     calculate_skill_scores,
     threshold_conditional_mae,
     threshold_conditional_mse,
 )
+
+
+
+
+def twcrps_score(ens, obs, T, event_type):
+    """Pipeline twCRPS with per-case thresholds (same path as ens_scores)."""
+    v = np.maximum if event_type == "above" else np.minimum
+    return _fair_crps_numpy(v(ens, T[:, None]), v(obs, T))
 
 
 # ---------------------------------------------------------------------------

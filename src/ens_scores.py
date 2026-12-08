@@ -52,6 +52,97 @@ def _df_to_xarray(df, member_cols):
     return fcst, obs
 
 
+def _fair_crps_per_case(fcst_np, obs_np):
+    """Fair CRPS per case: E|X - y| - E|X - X'| / 2 with the M(M-1) pair count."""
+    m = fcst_np.shape[1]
+    term1 = np.mean(np.abs(fcst_np - obs_np[:, None]), axis=1)
+    s = np.sort(fcst_np, axis=1)
+    w = 2 * np.arange(m) - m + 1
+    return term1 - (s * w[None, :]).sum(axis=1) / (m * (m - 1))
+
+
+def _quantile_crps_per_case(qmat, obs_np, chunk=50_000):
+    """CRPS of a distribution given by equally spaced quantiles (one row per case).
+
+    The quantiles (e.g. climatological percentiles q1..q99) are a fixed description
+    of a distribution, not a random sample, so the plain ensemble CRPS
+    E|X - y| - E|X - X'| / 2 with the M^2 pair count is used (no fair correction).
+    Rows with any missing quantile or a missing observation give NaN.
+    """
+    out = np.full(len(obs_np), np.nan)
+    for a in range(0, len(obs_np), chunk):
+        q = np.asarray(qmat[a:a + chunk], dtype=float)
+        y = np.asarray(obs_np[a:a + chunk], dtype=float)
+        ok = np.isfinite(y) & np.isfinite(q).all(axis=1)
+        if not ok.any():
+            continue
+        q, y = q[ok], y[ok]
+        m = q.shape[1]
+        term1 = np.mean(np.abs(q - y[:, None]), axis=1)
+        s = np.sort(q, axis=1)
+        w = 2 * np.arange(m) - m + 1
+        out[a:a + chunk][ok] = term1 - (s * w[None, :]).sum(axis=1) / (m * m)
+    return out
+
+
+def add_climatology_reference(config, df, event_type):
+    """Attach the climatological references for BSS and CRPSS as per-row columns.
+
+    Follows the Quaver skill-score definition SS = 1 - mean(score_fc) / mean(score_clim),
+    where the reference is a climatological forecast scored on the same cases:
+      _bss_pclim : climatological probability of the event, 1 - p/100 ('above') or
+                   p/100 ('below') for a threshold at percentile p of the climatology
+                   (Quaver: 0.01 for p99 events). Set for percentile-based thresholds.
+      _crps_clim : CRPS of the station-month climatological distribution (percentiles
+                   q1..q99 of the local_obs_climatology files, same station match as
+                   the threshold) against the observation. Set for local_obs_climatology.
+    Quaver's default reference is the ERA5 daily climate (class=ea, stream=dacl), which
+    has only instantaneous 6-hourly 2t/2d/10si/msl/tcc and no tp, daily max/min or
+    daily-mean fields, so the station observation climatology is used instead.
+    Without these columns BSS/CRPSS fall back to the verification-sample climatology.
+    Modifies df in place and returns it.
+    """
+    thr = config.get('threshold', {})
+    method = thr.get('method', 'fixed')
+    if method in ('local_obs_climatology', 'dataset_climatology', 'station_climatology'):
+        pct = thr.get(method, {}).get('percentile')
+        if pct is not None:
+            df['_bss_pclim'] = _bss_clim_freq(pct, event_type)
+    if method == 'local_obs_climatology' and len(df):
+        import threshold as _thr
+        qmat = _thr.local_clim_quantiles(config, df)
+        df['_crps_clim'] = _quantile_crps_per_case(qmat, df['obs_value'].to_numpy(dtype=float))
+    return df
+
+
+def _skill_ratio_terms(score_name, df, member_cols1, member_cols2, thr_np, event_type):
+    """Per-case (score_fc1, score_fc2, score_ref) for BSS / CRPSS, or None.
+
+    Both skill scores are 1 - mean(score) / mean(ref) over the same cases, so the
+    model difference SS2 - SS1 = (mean(s1) - mean(s2)) / mean(ref).
+    """
+    obs = df['obs_value'].to_numpy(dtype=float)
+    fc1 = df[member_cols1].to_numpy(dtype=float)
+    fc2 = df[member_cols2].to_numpy(dtype=float)
+    if score_name == 'BSS':
+        if event_type == 'above':
+            o = (obs >= thr_np).astype(float)
+            p1 = (fc1 >= thr_np[:, None]).mean(axis=1); p2 = (fc2 >= thr_np[:, None]).mean(axis=1)
+        else:
+            o = (obs <= thr_np).astype(float)
+            p1 = (fc1 <= thr_np[:, None]).mean(axis=1); p2 = (fc2 <= thr_np[:, None]).mean(axis=1)
+        pc = (float(df['_bss_pclim'].iloc[0]) if '_bss_pclim' in df.columns
+              else float(np.mean(o)))
+        return (_fair_brier_per_case(p1, o, fc1.shape[1]),
+                _fair_brier_per_case(p2, o, fc2.shape[1]), (pc - o) ** 2)
+    if score_name == 'CRPSS' and '_crps_clim' in df.columns:
+        ref = df['_crps_clim'].to_numpy(dtype=float)
+        ok = np.isfinite(ref)
+        return (_fair_crps_per_case(fc1[ok], obs[ok]), _fair_crps_per_case(fc2[ok], obs[ok]),
+                ref[ok])
+    return None
+
+
 def _fair_crps_numpy(fcst_np, obs_np):
     """Fair (bias-corrected) CRPS computed via numpy, for per-sample threshold support.
 
@@ -278,7 +369,8 @@ def _bss_clim_freq(percentile, event_type):
     Since T_i = p{percentile} of the station obs climatology, by definition
     the long-run exceedance rate is percentile/100 for below events and
     (100 - percentile)/100 for above events.
-    This matches the ERA5-based reference used by VTB/Quaver for BSS.
+    Quaver's BSS reference has the same form (the climatological probability of
+    the event, 0.01 for p99), with the event defined on its own climatology.
     """
     if percentile is None:
         return None
@@ -286,17 +378,26 @@ def _bss_clim_freq(percentile, event_type):
     return p if event_type == 'below' else (1.0 - p)
 
 
-# Tail quantile levels for threshold-weighted quantile scores (Taggart 2022, QJRMS).
-# Levels are at-or-beyond the extreme threshold itself (percentile 99 for 'above' /
-# percentile 1 for 'below') and probe DEEPER into the tail from there, rather than
-# below it — evaluating a quantile forecast at e.g. 0.90 when the event is only
-# "extreme" beyond the 99th percentile mixes in a much less extreme quantile level.
-# For 'above' events: probe the upper tail (α ∈ {0.99, 0.995, 0.999}).
-# For 'below' events: probe the lower tail (α ∈ {0.01, 0.005, 0.001}).
-# These levels are fixed; the threshold T (from config) sets WHERE the tail starts.
+# Quantile levels α for the threshold-weighted quantile score (Taggart 2022, QJRMS).
+# Two different things enter the score and must not be confused:
+#   - T (weighting threshold) = station climatological percentile from the obs
+#     climatology files (integer columns q0..q100 only; never extrapolated).
+#   - α = level of the quantile taken from each day's ENSEMBLE distribution, not a
+#     climatological percentile.
+# With M members the empirical ensemble quantile is only resolved up to about
+# α = M/(M+1) (≈ 0.98 for M = 50). Higher levels (0.99, 0.995, 0.999 — the default
+# until 2026-12-07) all fall between the two largest members, so for 50 members they
+# are nearly the same statistic (the ensemble maximum): twQS then only measures how
+# far the observation exceeds the whole ensemble, over-forecasts get weight 1 - α,
+# and the score depends on ensemble size (a perfect 50-member ensemble scores ~3x
+# worse at α = 0.999 than its true quantile). The defaults below lie inside the
+# resolvable range, so the three levels are distinct statistics.
+# twCRPS = 2 ∫ twQS_α dα integrates all α levels, so twQS at fixed α is one slice
+# of the twCRPS integrand, not an alternative estimate of the same quantity.
+# Override per config with scores.tw_qs_alphas.
 _TW_QS_ALPHAS = {
-    'above': [0.99, 0.995, 0.999],
-    'below': [0.01, 0.005, 0.001],
+    'above': [0.90, 0.95, 0.98],
+    'below': [0.10, 0.05, 0.02],
 }
 
 
@@ -339,10 +440,6 @@ def calculate_ensemble_scores(df, threshold, event_type, selected_scores, model_
     Returns:
         dict of {score_name: value}
     """
-    # BSS reference uses the sample event rate (Murphy 1973 definition).
-    # Using the definitional percentile (e.g. 0.01 for p99) gives severely negative
-    # BSS when the verification period event rate differs from the climatological rate
-    # (e.g. ERA5 threshold bias vs station observations, or climate non-stationarity).
     member_cols = _get_member_columns(df, f'{model_prefix}_member_')
     if not member_cols:
         return {}
@@ -415,10 +512,13 @@ def calculate_ensemble_scores(df, threshold, event_type, selected_scores, model_
         result['ens_mean_rmse_fair'] = (_ens_mean_rmse_fair(fcst_ext.values, obs_ext.values)
                                         if fcst_ext is not None else np.nan)
 
-    # Threshold-weighted spread-skill ratio: R = σ_extreme / RMSE_extreme
-    # Both numerator and denominator are restricted to cases where obs crosses
-    # the threshold, making this explicitly threshold-conditioned.
-    # R = 1 is perfect; R < 1 → underdispersive; R > 1 → overdispersive.
+    # Extreme spread-skill ratio: size-corrected spread / RMSE on cases where the
+    # OBSERVATION crosses the threshold. Conditioning on the observation selects
+    # cases with large ensemble-mean errors, so R < 1 even for a perfectly reliable
+    # ensemble (synthetic test, 50 members, obs >= p99: R ≈ 0.59; conditioning on
+    # the ensemble mean instead gives R ≈ 1.0). Use it only to compare models on the
+    # same cases (higher = closer to adequate spread); R < 1 alone does not prove
+    # under-dispersion.
     if 'extreme_spread_skill_ratio' in selected_scores:
         tw_mask = _exceeds(df_clean['obs_value'].values)
         df_tw = df_clean.loc[df_clean.index[tw_mask]]
@@ -542,15 +642,17 @@ def calculate_ensemble_scores(df, threshold, event_type, selected_scores, model_
             print(f"    Brier score error: {e}")
             result['Brier'] = np.nan
     
-    # Brier Skill Score: BSS = 1 - BS / BS_ref
-    # BS_ref = p_c*(1-p_c) where p_c is the SAMPLE event frequency (Murphy 1973).
-    # The definitional percentile rate (e.g. 0.01 for p99) can differ substantially
-    # from the actual verification period rate, producing artificially negative BSS.
+    # Brier Skill Score: BSS = 1 - BS / BS_ref (Quaver definition).
+    # BS_ref = mean((p_clim - o)^2): the Brier score of the climatological probability
+    # of the event (column _bss_pclim, 0.01 for p99 events; see add_climatology_reference).
+    # Without that column (e.g. fixed thresholds) p_clim is the sample event frequency,
+    # giving BS_ref = p_c(1 - p_c).
     if 'BSS' in selected_scores:
         try:
-            obs_np_bss = obs.values
-            p_c = float(np.mean(_exceeds(obs_np_bss)))
-            bs_ref = p_c * (1.0 - p_c)
+            o_bss = _exceeds(obs.values).astype(float)
+            p_c = (float(df_clean['_bss_pclim'].iloc[0]) if '_bss_pclim' in df_clean.columns
+                   else float(np.mean(o_bss)))
+            bs_ref = float(np.mean((p_c - o_bss) ** 2))
             if bs_ref > 1e-10:
                 bs_val = result.get('Brier')
                 if bs_val is None:
@@ -579,14 +681,22 @@ def calculate_ensemble_scores(df, threshold, event_type, selected_scores, model_
             print(f"    BSS error: {e}")
             result['BSS'] = np.nan
     
-    # CRPS Skill Score vs the sample climatology:  CRPSS = 1 - CRPS_fc / CRPS_clim.
-    # The climatological reference is the empirical distribution of the pooled cell obs
-    # (its mean CRPS = 0.5 * Gini mean difference). 1 = perfect, 0 = no better than
-    # climatology, < 0 = worse. Uses the fair CRPS for the forecast numerator.
+    # CRPS Skill Score (Quaver definition): CRPSS = 1 - mean CRPS_fc / mean CRPS_clim.
+    # Reference: CRPS of the station-month climatological distribution (column
+    # _crps_clim, see add_climatology_reference), averaged over the same cases.
+    # Without that column the reference is the empirical distribution of the pooled
+    # cell obs (mean CRPS = 0.5 * Gini mean difference), which ignores between-station
+    # differences and so gives a higher CRPSS. Fair CRPS for the forecast.
     if 'CRPSS' in selected_scores:
         try:
-            crps_fc = float(crps_for_ensemble(fcst, obs, ensemble_member_dim='ensemble', method='fair'))
-            crps_clim = _sample_climatology_crps(obs.values)
+            if '_crps_clim' in df_clean.columns:
+                ref = df_clean['_crps_clim'].to_numpy(dtype=float)
+                ok = np.isfinite(ref)
+                crps_fc = float(np.mean(_fair_crps_per_case(fcst.values[ok], obs.values[ok])))
+                crps_clim = float(np.mean(ref[ok])) if ok.any() else np.nan
+            else:
+                crps_fc = float(crps_for_ensemble(fcst, obs, ensemble_member_dim='ensemble', method='fair'))
+                crps_clim = _sample_climatology_crps(obs.values)
             result['CRPSS'] = float(1.0 - crps_fc / crps_clim) if (crps_clim and crps_clim > 1e-12) else np.nan
         except Exception as e:
             print(f"    CRPSS error: {e}")
@@ -624,11 +734,11 @@ def calculate_ensemble_scores(df, threshold, event_type, selected_scores, model_
     #   v_T(x) = max(x−T, 0) for 'above'   (upper-tail chaining function)
     #   v_T(x) = max(T−x, 0) for 'below'   (lower-tail chaining function)
     #
-    # α levels: [0.99, 0.995, 0.999] for 'above', [0.01, 0.005, 0.001] for 'below'
-    # (at-or-beyond the extreme threshold's own percentile, see _TW_QS_ALPHAS).
+    # α levels: [0.90, 0.95, 0.98] for 'above', [0.10, 0.05, 0.02] for 'below'
+    # (levels of the ensemble distribution, not climatological percentiles; see _TW_QS_ALPHAS).
     # The threshold T (per-station or global) is the configured extreme threshold.
-    # Scores are named tw_quantile_score_q{label} (e.g. tw_quantile_score_q0995).
-    # A mean across levels is stored as 'tw_quantile_score' for bootstrap use.
+    # Scores are named tw_quantile_score_q{label} (e.g. tw_quantile_score_q095).
+    # The mean across levels is stored as 'tw_quantile_score' (also bootstrapped).
     if 'tw_quantile_score' in selected_scores:
         # Build weight interval once (same for all α levels)
         if thr_arr is not None:
@@ -790,12 +900,15 @@ def _compute_single_score(score_name, fcst, obs, threshold, event_type, tw_qs_al
                 return np.nan
             return float(1.0 - bs_val / bs_ref)
         elif score_name == 'tw_quantile_score' or score_name.startswith('tw_quantile_score_q'):
-            # For the mean 'tw_quantile_score', use the most extreme α level as representative.
-            # For per-level names (tw_quantile_score_q0995 etc.), parse the exact α.
+            # The mean 'tw_quantile_score' is the mean over all configured α levels,
+            # exactly as reported by calculate_ensemble_scores. Per-level names
+            # (tw_quantile_score_q0995 etc.) score their own α.
             if score_name == 'tw_quantile_score':
-                alpha = (tw_qs_alphas or _TW_QS_ALPHAS)[event_type][-1]
-            else:
-                alpha = _alpha_from_label(score_name.split('_')[-1])
+                alphas = (tw_qs_alphas or _TW_QS_ALPHAS)[event_type]
+                vals = [_compute_single_score(f'tw_quantile_score_{_alpha_label(a)}', fcst, obs,
+                                              threshold, event_type) for a in alphas]
+                return float(np.nanmean(vals))
+            alpha = _alpha_from_label(score_name.split('_')[-1])
             q_fcst = fcst.quantile(alpha, dim='ensemble')
             if isinstance(threshold, np.ndarray):
                 thr_da = xr.DataArray(threshold, dims=['sample'])
@@ -907,11 +1020,15 @@ def _per_case_score_diff(score_name, fc1_np, fc2_np, obs_np, thr_np, event_type,
         # Threshold-weighted pinball loss per case (Taggart 2022):
         #   twQS_α_i = ρ_α(v_T(y_i) − v_T(q̂_{α,i}))
         # where v_T is the tail chaining function and ρ_α is the pinball loss.
-        # For 'tw_quantile_score' (mean), use the most extreme α as representative.
+        # 'tw_quantile_score' (mean) averages the per-case scores over all configured
+        # α levels, matching the reported mean, so its significance tests the same
+        # quantity that is plotted (previously only the most extreme α was tested).
         if score_name == 'tw_quantile_score':
-            alpha = (tw_qs_alphas or _TW_QS_ALPHAS)[event_type][-1]
-        else:
-            alpha = _alpha_from_label(score_name.split('_')[-1])
+            per_level = [_per_case_score_diff(f'tw_quantile_score_{_alpha_label(a)}',
+                                              fc1_np, fc2_np, obs_np, thr_np, event_type)
+                         for a in (tw_qs_alphas or _TW_QS_ALPHAS)[event_type]]
+            return np.mean(per_level, axis=0)
+        alpha = _alpha_from_label(score_name.split('_')[-1])
 
         def _twqs_per_case(fc, obs, thr):
             q_hat = np.quantile(fc, alpha, axis=1)
@@ -1010,6 +1127,28 @@ def bootstrap_paired_significance(df, threshold, event_type, score_name,
         thr_np = np.full(n, float(threshold))
 
     alpha = 1 - confidence
+
+    # --- Skill scores (BSS, CRPSS): bootstrap the ratio of per-case means ---
+    terms = _skill_ratio_terms(score_name, df_clean, fc1_member_cols, fc2_member_cols,
+                               thr_np, event_type)
+    if terms is not None:
+        s1, s2, ref = terms
+        if len(ref) < 20 or not np.mean(ref) > 0:
+            return False, np.nan, np.nan
+        dts = None
+        if dates_all is not None:
+            dts = (dates_all[np.isfinite(df_clean['_crps_clim'].to_numpy(dtype=float))]
+                   if score_name == 'CRPSS' else dates_all)
+        blocks = _date_blocks(dts)
+        nb = len(blocks) if blocks is not None else 0
+        boot = np.empty(n_bootstrap)
+        for b in range(n_bootstrap):
+            idx = (np.concatenate([blocks[k] for k in np.random.randint(0, nb, nb)])
+                   if blocks is not None else np.random.randint(0, len(ref), len(ref)))
+            boot[b] = (s1[idx].mean() - s2[idx].mean()) / ref[idx].mean()
+        ci_low = float(np.percentile(boot, 100 * alpha / 2))
+        ci_high = float(np.percentile(boot, 100 * (1 - alpha / 2)))
+        return not (ci_low <= 0.0 <= ci_high), ci_low, ci_high
 
     # --- Per-case difference path (preferred) ---
     d_i = _per_case_score_diff(score_name, fc1_np, fc2_np, obs_np, thr_np, event_type, tw_qs_alphas)
@@ -1120,9 +1259,9 @@ def _process_single_day(day, day_data, threshold, event_type, all_scores, select
         day_scores[f'{score_name}_fc2'] = v2
         day_scores[f'{score_name}_diff'] = v2 - v1 if not (np.isnan(v1) or np.isnan(v2)) else np.nan
 
-    # Collect per-level tw_quantile_score keys produced by calculate_ensemble_scores.
-    # These keys (e.g. tw_quantile_score_q0995) are not in all_scores but are returned
-    # by calculate_ensemble_scores when 'tw_quantile_score' is requested.
+    # Collect per-level tw_quantile_score keys produced by calculate_ensemble_scores
+    # (e.g. tw_quantile_score_q095). run_step6/score_single_day_file already list them
+    # via _resolve_selected_scores; this covers callers passing only 'tw_quantile_score'.
     if 'tw_quantile_score' in all_scores:
         for _key in sorted(k for k in day_fc1 if k.startswith('tw_quantile_score_q')):
             v1 = day_fc1.get(_key, np.nan)
@@ -1159,6 +1298,25 @@ def _process_single_day(day, day_data, threshold, event_type, all_scores, select
     return day_scores
 
 
+def _resolve_selected_scores(cfg, event_type):
+    """Ensemble score list from config['scores'], with twQS levels taken from the α set.
+
+    Per-level names listed in a config (tw_quantile_score_q0995, ...) are ignored:
+    the levels always follow scores.tw_qs_alphas (or _TW_QS_ALPHAS), so the reported
+    values, the bootstrap significance and the plotted rows use the same α. Older
+    configs that list the previous default levels therefore get the current ones.
+    """
+    listed = list(cfg.get('ensemble', ['CRPS', 'twCRPS', 'Brier']))
+    selected = [s for s in listed if not s.startswith('tw_quantile_score_q')]
+    if any(s.startswith('tw_quantile_score') for s in listed) and 'tw_quantile_score' not in selected:
+        selected.append('tw_quantile_score')
+    if 'tw_quantile_score' in selected:
+        alphas = (cfg.get('tw_qs_alphas') or _TW_QS_ALPHAS)[event_type]
+        i = selected.index('tw_quantile_score') + 1
+        selected[i:i] = [f'tw_quantile_score_{_alpha_label(a)}' for a in alphas]
+    return selected
+
+
 def score_single_day_file(config, day, day_data, threshold, event_type, model_names):
     """Score a single forecast-day DataFrame (from one per-day parquet file).
 
@@ -1166,7 +1324,7 @@ def score_single_day_file(config, day, day_data, threshold, event_type, model_na
     Returns the same day_scores dict that _process_single_day returns, or None.
     """
     cfg = config.get('scores', {})
-    selected_scores = cfg.get('ensemble', ['CRPS', 'twCRPS', 'Brier'])
+    selected_scores = _resolve_selected_scores(cfg, event_type)
     extra_scores = ['ens_mean_bias', 'ens_mean_mae', 'ens_mean_rmse', 'ens_mean_rmse_fair',
                     'ens_spread', 'spread_skill_ratio',
                     'extreme_spread_skill_ratio',
@@ -1189,6 +1347,9 @@ def score_single_day_file(config, day, day_data, threshold, event_type, model_na
         _thr_cfg.get('station_climatology', {}).get('percentile') or
         99
     )
+
+    if 'BSS' in all_scores or 'CRPSS' in all_scores:
+        add_climatology_reference(config, day_data, event_type)
 
     return _process_single_day(
         day, day_data, threshold, event_type,
@@ -1256,7 +1417,7 @@ def run_step6_ensemble(config, data, threshold, event_type, model_names):
     print("="*80)
     
     cfg = config.get('scores', {})
-    selected_scores = cfg.get('ensemble', ['CRPS', 'twCRPS', 'Brier'])
+    selected_scores = _resolve_selected_scores(cfg, event_type)
     
     # Also compute basic ensemble mean statistics
     extra_scores = ['ens_mean_bias', 'ens_mean_mae', 'ens_mean_rmse', 'ens_mean_rmse_fair',
@@ -1314,6 +1475,9 @@ def run_step6_ensemble(config, data, threshold, event_type, model_names):
         99
     )
     
+    if 'BSS' in all_scores or 'CRPSS' in all_scores:
+        add_climatology_reference(config, data, event_type)  # adds two columns in place
+
     days = sorted(data['forecast_day'].unique())
     # Cap at 4 workers: each worker receives a copy of ~600 MB day_data, so
     # spawning more than 4 at once can spike memory by several GB.

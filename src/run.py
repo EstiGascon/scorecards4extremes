@@ -604,8 +604,10 @@ def main():
                             _df = filter.apply_area_filter(_df, _fcfg['area']).reset_index(drop=True)
                         if _fcfg.get('remove_coastal_stations', True) and 'lsm' in _df.columns:
                             _nb = len(_df)
-                            _df = _df[_df['lsm'] >= _fcfg.get('coastal_lsm_threshold', 0.9)].reset_index(drop=True)
-                            print(f"    Coastal filter (lsm >= {_fcfg.get('coastal_lsm_threshold', 0.9)}): "
+                            # Coastal = lsm <= threshold; keep lsm > threshold, as filter.py
+                            # does on the deterministic path.
+                            _df = _df[_df['lsm'] > _fcfg.get('coastal_lsm_threshold', 0.9)].reset_index(drop=True)
+                            print(f"    Coastal filter (lsm > {_fcfg.get('coastal_lsm_threshold', 0.9)}): "
                                   f"{_nb:,} → {len(_df):,}")
 
                         # 2t physical bounds QC

@@ -1,0 +1,16 @@
+title: iekm (DestinE 49r1) vs IFS oper — Day 3 — NH Extratropics — valid Apr 2025
+  – Mar 2026
+forecast_day: 3
+output_dir: results/ifsvsiekm_day3_AprMar2026_nhextrop_combined
+variables:
+- config: configs/deterministic/config_mn2t_method3_quaverextract_p1obsclim_ifsvsiekm_day3_AprMar2026_nhextrop.yaml
+  label: Min 2 m T < p1
+- config: configs/deterministic/config_mx2t_method3_quaverextract_p99obsclim_ifsvsiekm_day3_AprMar2026_nhextrop.yaml
+  label: Max 2 m T > p99
+- config: configs/deterministic/config_tp24_method3_quaverextract_p99obsclim_ifsvsiekm_day3_AprMar2026_nhextrop.yaml
+  label: 24 h precip > p99
+- config: configs/deterministic/config_mx10ff_method3_quaverextract_p99obsclim_ifsvsiekm_day3_AprMar2026_nhextrop.yaml
+  label: Max 10 m wind > p99
+scores:
+- twMAE
+color_limit: 30

@@ -90,9 +90,8 @@ scorecards4extremes/
 │   └── season_utils.py             ← Season masking helpers
 │
 ├── diagnostics/                    ← Standalone diagnostic and visualisation tools
-│   ├── diagnose_extremes.py        ← Comprehensive single-condition diagnostic (22 plots)
+│   ├── diagnose_extremes.py        ← Comprehensive single-condition diagnostic (9 figures)
 │   ├── diagnose_det_extremes_simple.py ← Quick 3-panel deterministic diagnostic
-│   ├── diagnose_twcrps_simple.py   ← Quick 3-panel ensemble diagnostic
 │   ├── diagnose_ens_extremes.py    ← Comprehensive ensemble diagnostic (twCRPS vs quantile score)
 │   ├── plot_qq_extremes.py         ← Q-Q plot with warm + cold zoom panels
 │   ├── plot_qq.py                  ← Full-range Q-Q plot
@@ -257,13 +256,12 @@ scores:
     - "fCRPS"
     - "Brier"
     - "BSS"
-    - "tw_quantile_score"
-    - "tw_quantile_score_q001"   # cold: α=0.001 (deep tail, below column syntax)
-    - "tw_quantile_score_q0005"  # cold: α=0.005
-    - "tw_quantile_score_q099"   # warm: α=0.99
-    - "tw_quantile_score_q0995"  # warm: α=0.995
-    - "tw_quantile_score_q0999"  # warm: α=0.999
+    - "tw_quantile_score"        # mean over the α levels; per-level columns are added
+                                 # automatically (q090/q095/q098 above, q010/q005/q002 below)
     - "extreme_spread_skill_ratio"
+  # tw_qs_alphas:                # optional override of the default α levels
+  #   above: [0.90, 0.95, 0.98]
+  #   below: [0.10, 0.05, 0.02]
   stratify_by:
     - "lead_time"
 
@@ -1186,6 +1184,16 @@ threshold:
 
 This method uses **monthly** climatology files (one per calendar month) allowing the threshold to vary seasonally. Produces the most physically consistent and stable results.
 
+- The files contain integer percentiles only (`q0`…`q100`); `percentile` must be one of them. A
+  missing column is reported as a warning and those rows get no threshold — nothing is
+  interpolated or extrapolated.
+- The month is taken from the **valid** date. The threshold is assigned to sub-daily rows
+  before daily aggregation (max/min for `mx2t`/`mx10ff`/`mn2t`, mean otherwise).
+- Thresholds are rounded to float32, the precision of the stored observations and forecasts, so
+  values exactly equal to T (e.g. −4.1 °C) count as events in every path. *(Before 2026-12-07 a
+  float64 threshold could misclassify such ties — ~80 of 4 705 events for one mn2t cell; total
+  twMAE/twCRPS were unaffected. Existing results were not recomputed.)*
+
 ### `model_percentile`
 
 Percentile of the model 1 forecast distribution (useful for model-relative thresholds).
@@ -1252,18 +1260,45 @@ from frequency and are usually more informative for comparing two models' error 
 | Fair CRPS | `fCRPS` | Bias-corrected CRPS; lower = better |
 | Threshold-weighted CRPS | `twCRPS` | CRPS with chaining function focused on extremes |
 | Brier Score | `Brier` | **Fair** probability score for the binary extreme event: (p̂ − o)² − p̂(1 − p̂)/(M − 1), so ensembles of different size are comparable |
-| Brier Skill Score | `BSS` | Brier score relative to climatological baseline |
-| CRPS Skill Score | `CRPSS` | `1 − CRPS_fc / CRPS_clim`, with the sample climatology of the cell's pooled observations as reference; 1 = perfect, 0 = no better than climatology |
+| Brier Skill Score | `BSS` | `1 − mean BS_fc / mean (p_clim − o)²` (Quaver definition): the reference forecast is the climatological probability of the event, p_clim = 1 − p/100 for a threshold at percentile p (0.01 for p99). 1 = perfect, 0 = no better than climatology. See *Skill-score references* below |
+| CRPS Skill Score | `CRPSS` | `1 − mean CRPS_fc / mean CRPS_clim` (Quaver definition): the reference is the station's climatological distribution for the valid month (percentiles q1–q99 of the observation-climatology file), scored on the same cases. 1 = perfect, 0 = no better than climatology. See *Skill-score references* below |
 | Brier reliability | `reliability` | Reliability term of the Brier-score decomposition (Murphy 1973) for P(crossing T), 10 probability bins; 0 = perfectly reliable, lower = better. A pure calibration measure |
-| TW Quantile Score (mean) | `tw_quantile_score` | Mean twQS across all tail levels |
-| TW Quantile Score — level | `tw_quantile_score_q001` etc. | twQS at a specific quantile level (see below) |
-| Extreme Spread/Skill Ratio | `extreme_spread_skill_ratio` | Size-corrected √((M+1)/M) · √(mean unbiased variance) / RMSE of the ensemble mean (1 = perfect for any M), **always** restricted to cases where obs crosses the threshold (unconditional on the `extreme_only_basic_scores` flag below). Because it selects on the observed outcome it carries a conditioning bias: treat it as a tail-dispersion diagnostic, not a calibration score |
+| TW Quantile Score (mean) | `tw_quantile_score` | Mean twQS over the configured α levels; the bootstrap significance tests this same mean |
+| TW Quantile Score — level | `tw_quantile_score_q095` etc. | twQS at one α level, added automatically when `tw_quantile_score` is requested (see below) |
+| Extreme Spread/Skill Ratio | `extreme_spread_skill_ratio` | Size-corrected √((M+1)/M) · √(mean unbiased variance) / RMSE of the ensemble mean (1 = perfect for any M), **always** restricted to cases where obs crosses the threshold (unconditional on the `extreme_only_basic_scores` flag below). Selecting on the observed outcome picks cases with large ensemble-mean errors, so a perfectly reliable ensemble scores below 1 (≈ 0.59 for 50 members and a p99 threshold in a synthetic test). Compare models with each other, not with 1 |
 | Ensemble Mean Bias | `ens_mean_bias` | Mean(ensemble mean − obs) |
 | Ensemble Mean MAE | `ens_mean_mae` | MAE of the ensemble mean vs obs |
 | Ensemble Mean RMSE | `ens_mean_rmse` | RMSE of the ensemble mean vs obs — the standard "skill" side of the spread–skill relationship (not size-corrected) |
 | Ensemble Mean RMSE, size-corrected | `ens_mean_rmse_fair` | √(MSE − s²/M): the ensemble-mean error expected for an infinite ensemble (Leutbecher & Palmer 2008); use it to compare ensembles of different size |
 | Spread/Skill Ratio | `spread_skill_ratio` | √((M+1)/M) · `ens_spread` / `ens_mean_rmse` on the same cases (all cases): 1 = perfect for any M, < 1 under-, > 1 over-dispersive |
 | Ensemble Spread | `ens_spread` | √(mean over cases of the unbiased member variance, ÷(M−1)) — the standard spread–skill definition, directly comparable with `ens_mean_rmse` |
+
+**Skill-score references (BSS, CRPSS).** Both follow Quaver: `SS = 1 − mean(score_fc) /
+mean(score_ref)`, where the reference is a climatological forecast scored on the same cases.
+
+- Quaver's default climatology is the ERA5 daily climate (MARS `class=ea`, `stream=dacl`). It
+  contains only instantaneous 6-hourly 2t, 2d, 10u/10v, 10si, msl and tcc (percentiles 1, 2, 5,
+  10 … 95, 98, 99), with no tp, no daily max/min and no daily means. It cannot describe the
+  daily values scored here (tp24, mx2t, mn2t, mx10ff, daily-mean 2t/10ff).
+- The reference therefore comes from the same station observation climatology as the
+  thresholds (`local_obs_climatology` files, same nearest-station match, valid-month file):
+  - **CRPSS:** CRPS of the distribution given by the percentiles q1–q99 (plain CRPS, as the
+    percentiles describe a distribution rather than sample it). Cases whose station has no
+    climatology match are left out of both numerator and denominator.
+  - **BSS:** the climatological event probability 1 − p/100 (`above`) or p/100 (`below`),
+    i.e. `BS_ref = mean((0.01 − o)²)` for p99 events — the same form as Quaver, where the event
+    is defined on the reference climatology.
+- BSS is threshold-dependent, so its reference has to belong to the climatology that defines
+  the event. CRPSS is not (CRPS covers the whole distribution); it uses the same files for
+  consistency and because ERA5 lacks these variables.
+- Fallbacks: with `fixed` thresholds the BSS reference is the sample event frequency
+  (`p_c(1 − p_c)`); with methods other than `local_obs_climatology` the CRPSS reference is the
+  pooled observations of the cell, which ignores between-station differences and gives higher
+  CRPSS.
+- Significance for BSS and CRPSS bootstraps the ratio of per-case means (date blocks), so the
+  tested difference equals the reported one.
+- *Before 2026-12-07* BSS used the sample event frequency and CRPSS the pooled-observation
+  reference for all methods. Existing scorecards were not recomputed.
 
 **Fair and unbiased ensemble scores (finite-ensemble corrections).** With small ensembles (e.g. 8
 members) the plain estimators are biased, so the tool uses:
@@ -1281,7 +1316,8 @@ members) the plain estimators are biased, so the tool uses:
   `ens_mean_rmse_fair` = √(MSE − s²/M) removes that, for comparisons across ensemble sizes.
 - `spread_skill_ratio` (all cases) and `extreme_spread_skill_ratio` (cases where the observation
   reaches T): **size-corrected** √((M+1)/M) · spread / RMSE, so a statistically consistent ensemble
-  scores 1 for any M (all backends). *(Before 2026-10-15 the extreme ratio had no size factor, so a
+  scores 1 for any M on `spread_skill_ratio` (all backends). `extreme_spread_skill_ratio` stays
+  below 1 even for a consistent ensemble because the cases are selected on the observation. *(Before 2026-10-15 the extreme ratio had no size factor, so a
   perfect 8-member ensemble read ≈ 0.94; the general ratio is new.)*
 - `twCRPS_spread`: the fair dispersion term of twCRPS (members chained at T), not a standard deviation.
 
@@ -1360,39 +1396,57 @@ smaller in absolute terms even if their own % colour looks large.
 
 #### Threshold-weighted Quantile Score levels
 
-The α levels are chosen **at or beyond** the extreme threshold's own percentile — evaluating a
-quantile forecast at α=0.90 when the event is only "extreme" beyond the 99th percentile mixes in
-a much less extreme, less relevant quantile level. Default (`_TW_QS_ALPHAS` in
-`src/ens_scores.py`) probes progressively deeper into the tail, not toward the distribution's
-centre:
+`twQS_α = ρ_α(v(y) − v(q̂_α))`, with the pinball loss `ρ_α(u) = u·(α − 1{u<0})`, the chaining
+function `v(x) = max(x, T)` for `above` (`min(x, T)` for `below`) and `q̂_α` the α-quantile of the
+day's ensemble (linear interpolation between sorted members). Two different quantities enter:
 
-For **cold extremes** (`event_type: below`):
+- **T** is the station climatological percentile from the observation climatology files
+  (`q0`…`q100`, integer percentiles only). It is read from an existing column, never
+  extrapolated; all configs use p1, p5, p95, p98 or p99.
+- **α** is a level of the **forecast** distribution, not a climatological percentile.
 
-| Key | Alpha | Description |
-|-----|-------|-------------|
-| `tw_quantile_score_q001` | 0.01 | 1st percentile level (matches a p1 threshold) |
-| `tw_quantile_score_q0005` | 0.005 | deeper: 0.5th percentile |
-| `tw_quantile_score_q0001` | 0.001 | deepest: 0.1th percentile |
+Default levels (`_TW_QS_ALPHAS` in `src/ens_scores.py`):
 
-For **warm/wet extremes** (`event_type: above`):
+| Event type | α levels | Columns |
+|------------|----------|---------|
+| `above` (warm, wet, windy) | 0.90, 0.95, 0.98 | `tw_quantile_score_q090`, `_q095`, `_q098` |
+| `below` (cold) | 0.10, 0.05, 0.02 | `tw_quantile_score_q010`, `_q005`, `_q002` |
 
-| Key | Alpha | Description |
-|-----|-------|-------------|
-| `tw_quantile_score_q099` | 0.99 | 99th percentile level (matches a p99 threshold) |
-| `tw_quantile_score_q0995` | 0.995 | deeper: 99.5th percentile |
-| `tw_quantile_score_q0999` | 0.999 | deepest: 99.9th percentile |
+The per-level columns are produced automatically when `tw_quantile_score` is requested; the
+levels always follow `scores.tw_qs_alphas` (or the default), and per-level names listed in a
+config are ignored. Override per config with:
 
-Column-name format: alphas that are exact multiples of 0.01 use the legacy 2-decimal code
-(`q090`, `q099`, `q001`, ...); finer alphas get a 4-digit code (`q0995`, `q0001`, ...) that cannot
-collide with any 2-decimal code. Configs can still override the default via `scores.tw_qs_alphas`
-(e.g. the 10ff p98 configs use `above: [0.90, 0.95, 0.98]` to stay within their own p98 threshold)
-— those keep their existing `q090`/`q095`/`q098` columns until deliberately migrated.
+```yaml
+scores:
+  tw_qs_alphas:
+    above: [0.90, 0.95, 0.98]
+    below: [0.10, 0.05, 0.02]
+```
 
-> **Migration note (2026-09):** the default alphas changed from `[0.90, 0.95, 0.99]` /
-> `[0.01, 0.05, 0.10]` to the deeper-tail levels above. Configs that list the old column names
-> explicitly (`tw_quantile_score_q090`/`q095`, `tw_quantile_score_q005`/`q010`) keep producing
-> those exact columns until the config is edited and rescored — `src/plot.py` still recognises
-> both the legacy and current column names so old results keep plotting correctly.
+**Why the levels stop at 0.98.** With M members the empirical ensemble quantile is resolved
+only up to about α = M/(M+1) (0.98 for 50 members). The previous defaults (0.99, 0.995, 0.999,
+used from 2026-09 to 2026-12-07) all lie between the two largest of 50 members, so the three
+levels were nearly the same statistic (the ensemble maximum; on average q̂_0.999 − q̂_0.99 ≈
+0.15 K for mx2t). At those levels twQS measured mainly how far the observation exceeded the whole
+ensemble (96–99 % of the score came from under-forecasts, since over-forecasts are weighted by
+1 − α), and it depended on ensemble size: a perfect 50-member ensemble scored about 3× worse at
+α = 0.999 than its own true quantile. Levels at or below M/(M+1) avoid this.
+
+**Relation to twCRPS.** `twCRPS = 2 ∫₀¹ twQS_α dα` (exact for the standard CRPS; the fair
+CRPS used here differs by ~1 %). twCRPS integrates every level α, and for mx2t (p99, 50
+members) about 90 % of it comes from α < 0.9 and only ~1 % from α ≥ 0.98. twQS at fixed α is
+one slice of that integrand, so the two scores can change by very different amounts (e.g.
+−69 % for twQS at the old deep levels vs −26 % for twCRPS in the same cell) without either being
+wrong. Use `diagnostics/ensemble/diagnose_ens_extremes.py` (panel 3) to see twQS over all α.
+
+**Comparing ensembles of different size.** The quantile estimate near the tail depends on M,
+so twQS comparisons are cleanest for ensembles with the same number of members.
+
+Column-name format: multiples of 0.01 use the 3-digit code (`q090`, `q002`); finer levels use a
+4-digit code (`q0995`, `q0001`). `src/plot.py` recognises all current and earlier level names,
+so existing results still plot. Existing scorecards were **not** recomputed: results produced
+before 2026-12-07 with the default levels contain `q099/q0995/q0999` (or `q001/q0005/q0001`)
+columns, and their `tw_quantile_score` significance was tested on the most extreme level only.
 
 ---
 
@@ -1507,7 +1561,9 @@ and the color convention flips between the two groups:
   ±100. **Positive = model2 has the smaller |bias|, shown blue.**
 - Spread–skill ratios (`spread_skill_ratio`, `extreme_spread_skill_ratio`), perfect = 1: shown as
   **closeness to 1**, the same transform applied to (ratio − 1). **Positive = model2 is closer to
-  1, shown blue** — so too much spread is not rewarded.
+  1, shown blue** — so too much spread is not rewarded. For `extreme_spread_skill_ratio` the
+  value expected from a reliable ensemble is below 1 (selection on the observation), so "closer
+  to 1" can also reward an ensemble that is over-dispersive in the tail.
 - "Higher-is-better" scores without a perfect value of 1 (`ens_spread`,
   `twCRPS_spread`, `count_hits_pct`):
   `pct_diff = (fc2 − fc1) / fc1 × 100`, **positive = model2 better, shown blue.**
@@ -1655,7 +1711,7 @@ sbatch obs_clim_local_Italy/run.sh
 
 ### `diagnostics/deterministic/diagnose_extremes.py` — Comprehensive single-condition diagnostics
 
-Produces **22 diagnostic plots** for a specific (day, season, orography, threshold) combination. Reads from the extracted parquet files; the main pipeline must have completed through Step 3 first.
+Produces **9 diagnostic figures** for a specific (day, season, orography, threshold) combination, numbered in reading order (`1_…` to `9_…`). Reads from the extracted parquet files; the main pipeline must have completed through Step 3 first. Thresholds are per station (`local_obs_climatology`), assigned to sub-daily rows before daily aggregation and with the pipeline's `≥`/`≤` event definition, so the counts and twMAE match the scorecard CSV.
 
 ```bash
 python diagnostics/deterministic/diagnose_extremes.py \
@@ -1667,37 +1723,28 @@ python diagnostics/deterministic/diagnose_extremes.py \
   --config configs/deterministic/config_tp24_local_p99obs.yaml \
   --day 3 --threshold-value 30.0 --season JJA --orog flat
 
-# Submit as SLURM job (64 GB, 4 CPU, 4 h):
-sbatch scripts/submit_diagnose.sh --config configs/deterministic/config_2t_local_p1obsclim.yaml \
+# Submit as SLURM job:
+scripts/submit_diagnose_job.sh --config configs/deterministic/config_2t_local_p1obsclim.yaml \
   --day 3 --threshold-pct 1 --season DJF --orog complex
 ```
 
-**Plots generated:**
+`--season` and `--orog` default to all; `--no-curves` skips figure 1.
 
-| # | Name | Content |
-|---|------|---------|
-| 1 | Skill Score Comparison | POD, FAR, CSI for both models |
-| 2 | ETS and PSS Comparison | Bar charts per lead time |
-| 3 | Skill Score Evolution | Scores vs threshold sweep (p1–p99) |
-| 4 | Error Distribution | Histogram, boxplot, scatter, stats table |
-| 5 | Frequency Bias Evolution | Forecast vs observed event frequency |
-| 6 | Empirical Distributions | Obs and forecast PDFs; tail highlighted |
-| 7 | Q-Q Plots | Full-range Q-Q with tail segments coloured |
-| 8 | Contingency Table | 2×2 table for both models with counts |
-| 9 | Conditional Error Analysis | MAE/MSE for extreme vs all cases |
-| 10 | twMAE Decomposition | Hit / miss / false-alarm contributions |
-| 11 | twMAE Percentile Decomposition | twMAE broken down across threshold sweep |
-| 12 | twMAE Component Fractions | 100% stacked bars — dominant failure mode |
-| 13 | Extreme Intensity Scatter | fc vs obs for hits — intensity bias |
-| 14 | Miss & FA Severity | How extreme were missed events and false alarms? |
-| 15 | Conditional Bias & Noise | Systematic vs random error on extreme cases |
-| 16 | twMAE Skill Score | Relative to obs-based reference (analogous to BSS) |
-| 17 | Error Depth Profile | Error binned by exceedance magnitude (hits only) |
-| 18 | Summary Scorecard Table | All components + auto-generated narrative |
-| 19 | Count Evolution | Absolute hits/misses/FAs across threshold sweep |
-| 20 | Count Difference | Δhits/Δmisses/ΔFAs between models across sweep |
-| 21 | Detection Profile | Normalised 100% stacked bars — fraction of sample |
-| 22 | Conditional Bias Decomposed | Splits Plot 15's conditional bias into **real events** (`fc − obs \| obs ≥ T`, hits ∪ misses — negative = under-prediction of true extremes) vs **false alarms** (`fc − obs \| fc ≥ T, obs < T` — always positive), so the two opposite-signed error sources are not blended into one misleading average |
+**Figures generated:**
+
+| # | File prefix | Content |
+|---|-------------|---------|
+| 1 | `1_score_curves` | ETS, PSS, SEDI, twMAE vs threshold percentile for all conditions (`--curve-pcts`, `--curve-scores`, `--curve-seasons`) |
+| 2 | `2_skill_scores` | POD, FAR, CSI, ETS, PSS for both models (per-station thresholds) |
+| 3 | `3_empirical_dist` | Observed and forecast distributions in exceedance space (value − station T); log axis for tp24/10ff |
+| 4 | `4_contingency` | 2×2 contingency tables with counts |
+| 5 | `5_twmae_decomposition` | twMAE split into hits / misses / false alarms (cost and count). Miss cost = obs beyond T; false-alarm cost = fc beyond T (`fc − T` above, `T − fc` below) |
+| 6 | `6_conditional_bias_noise` | Systematic vs random error on extreme cases; titles and text adapt to `above`/`below` |
+| 7 | `7_conditional_bias_decomposed` | Conditional bias split into real events (obs beyond T) and false alarms, so the two opposite-signed error sources are not averaged together |
+| 8 | `8_twmae_skill_score` | twMAE skill relative to an observation-based reference, across the threshold sweep |
+| 9 | `9_summary_scorecard` | All components, % change `(model2 − model1)/|model1|`, and an auto-generated narrative |
+
+Further figures are kept as functions but not drawn by default; their files start with `opt_`: threshold evolution, frequency bias, Q-Q plots, extreme-intensity scatter, miss/FA severity, count evolution and conditional errors.
 
 Output goes to `{save.output_directory}/day{N}_pct{P}_{SEASON}_{OROG}/`.
 
@@ -1718,22 +1765,14 @@ python diagnostics/deterministic/diagnose_det_extremes_simple.py \
 
 Pools data across the requested forecast days. Output PNG saved to `{save.output_directory}/`.
 
-### `diagnostics/ensemble/diagnose_twcrps_simple.py` — Quick ensemble diagnostic
-
-Ensemble counterpart of `diagnostics/deterministic/diagnose_det_extremes_simple.py`; replicates the pipeline's 6-hourly → daily aggregation internally.
-
-```bash
-python diagnostics/ensemble/diagnose_twcrps_simple.py \
-  --config configs/ensemble/config_2t_ens_local_p99obsclim_aifsvsifs.yaml \
-  --orog low --day 5
-```
-
-**Rows produced:**
-- **Row 1** — KDE of obs (green), model 1 ensemble median (red), model 2 ensemble median (blue), each normalised as `(temperature − threshold T)`.
-- **Row 2** — Box plots of `(ensemble_median − obs)` during extreme events.
-- **Row 3** — Bar chart of twCRPS for each model, annotated with percentage difference.
-
-Output PNG saved to `{save.output_directory}/`.
+> **Archived ensemble scripts (2026-12-07).** One-off or superseded ensemble analyses were moved
+> to `_archive/diagnostics/ensemble/` (`diagnose_twcrps_simple`, `analyse_ens_tw_discrepancy`,
+> `plot_tail_diagnostics`, `analyse_ensemble_mechanisms`, `plot_ensemble_comparison`,
+> `analyse_10ff_discrimination`, `analyse_warm_extremes_discrimination`,
+> `analyse_intensity_vs_occurrence_tp24`, `plot_twmae_vs_twcrps_MJJ`,
+> `twcrps_decomposition_detail_MJJ`). Several used pooled thresholds, skipped the daily
+> aggregation or were hard-coded to one experiment. `diagnose_ens_extremes.py` covers their
+> purpose and reproduces the scorecard values exactly.
 
 ### `diagnostics/ensemble/diagnose_ens_extremes.py` — Comprehensive ensemble diagnostics (twCRPS vs quantile score)
 
@@ -1742,31 +1781,31 @@ Probabilistic counterpart of `diagnostics/deterministic/diagnose_extremes.py`. B
 ```bash
 python diagnostics/ensemble/diagnose_ens_extremes.py \
   --config configs/ensemble/config_2t_ens_local_p99obsclim_aifsvsifs.yaml \
-  --day 5 --season JJA --orog low
+  --day 5 --season JJA --orog flat
 ```
 
-Arguments: `--config` (required), `--day` (default 5), `--season` (default JJA), `--orog` (default low), `--output-dir` (default `case_study_output/ens_diagnostics/<config stem>`). The `event_type` (warm/cold) is taken from the config.
+Arguments: `--config` (required), `--day` (default 5), `--season` (default: all months), `--orog` (`flat`/`hilly`/`complex`, default `flat`), `--output-dir` (default `case_study_output/ens_diagnostics/<config stem>`). The `event_type` (warm/cold) and the twQS levels are taken from the config.
 
 **Why twCRPS and the quantile score can disagree even though both use the same tail:**
-The identity `twCRPS = 2·∫₀¹ twQS(α) dα` (Gneiting & Ranjan, 2011) means twCRPS is the
-continuous integral of the pinball loss over *every* quantile level α, while the reported
-`tw_quantile_score` is the mean of only 3 discrete levels (α = 0.99/0.995/0.999 by default,
-i.e. at-or-beyond the extreme threshold's own percentile — see "Threshold-weighted Quantile
-Score levels" above). If a model's tail performance is not uniform across α — e.g. better
-mid-tail but worse at the single deepest quantile — the two `twQS(α)` curves cross, and the
-full-integral score (twCRPS) and the 3-point summary (twQS) can pick different winners.
+`twCRPS = 2·∫₀¹ twQS(α) dα` (Gneiting & Ranjan, 2011): twCRPS integrates the pinball loss over
+*every* quantile level, while `tw_quantile_score` is the mean of 3 discrete levels (α =
+0.90/0.95/0.98 above, 0.10/0.05/0.02 below by default — see "Threshold-weighted Quantile Score
+levels"). If one model is better over most of the α axis and the other near the reported
+levels, the `twQS(α)` curves cross and the two scores pick different winners. Large differences
+between the two are expected when the reported levels sit near the top of the ensemble, where
+twQS mainly measures how often and by how much the observation exceeds all members.
 
 **Figure 1 — `ens_score_attribution_*.png`** (six panels):
 1. Forecast vs observed CDF in the tail — shows exactly what `twCRPS = ∫[F(z)−1{obs≤z}]²dz` integrates over (shaded region, z ≥ T).
 2. Quantile-coverage curve — is each tail quantile `q̂_α` calibrated (curve below the 1:1 line at α → that quantile is forecast too low)?
-3. `twQS(α)` swept across most of the [0,1] quantile axis (α∈[0.5,0.999] for warm / [0.001,0.5] for cold), with the 3 reported levels marked — the shared quantity behind both scores. `twCRPS = 2·∫₀¹twQS(α)dα` holds over the *full* [0,1] domain; the plotted partial-domain area is an illustrative check only (the boxed numbers state whether its winner agrees with the exact twCRPS). A disagreement between twCRPS and twQS means the two models' `twQS(α)` curves cross somewhere in α.
+3. `twQS(α)` swept across most of the [0,1] quantile axis (α∈[0.5,0.999] for warm / [0.001,0.5] for cold), with the 3 reported levels marked; beyond α ≈ M/(M+1) the ensemble quantile is just the largest (smallest) member — the shared quantity behind both scores. `twCRPS = 2·∫₀¹twQS(α)dα` holds over the *full* [0,1] domain; the plotted partial-domain area is an illustrative check only (the boxed numbers state whether its winner agrees with the exact twCRPS). A disagreement between twCRPS and twQS means the two models' `twQS(α)` curves cross somewhere in α.
 4. twCRPS split by daily outcome at the threshold (hit / miss / false alarm; edge colour = model).
 5. Head-to-head `%` difference, one row per score (twCRPS, twQS mean, twQS at each level) — a sign flip down the list means the scores disagree.
-6. Auto-generated attribution summary: states the `twCRPS = 2·∫twQS dα` identity, the winner of each score, the coverage read-out, the spread-skill ratio, and bootstrap-significant differences.
+6. Auto-generated attribution summary: states the `twCRPS = 2·∫twQS dα` identity, the winner of each score, the coverage read-out, the extreme spread-skill ratio (compare the two models; < 1 is expected even for a reliable ensemble because cases are selected on the observation), and bootstrap-significant differences.
 
-**Figure 2 — `ens_calibration_*.png`** (three panels): rank (Talagrand) histogram (U-shape → under-dispersive), spread–skill diagram (above 1:1 → under-dispersive/over-confident), and reliability diagram for `P(exceed T)` annotated with BSS.
+**Figure 2 — `ens_calibration_*.png`** (three panels): rank (Talagrand) histogram (U-shape → under-dispersive), spread–skill diagram (spread defined as in `spread_skill_ratio`, i.e. √((M+1)/M · mean unbiased variance), binned by spread; above 1:1 → under-dispersive/over-confident), and reliability diagram for `P(exceed T)` annotated with BSS.
 
-> Memory note: the ensemble scoring path deliberately does **not** apply the coastal (`lsm`) filter and thresholds *before* daily aggregation — this tool matches that exactly. Running it as a plain command on a login node is fine (chunked reads keep it under the memory cap).
+The tool applies the same filters as the ensemble scoring path in `src/run.py` (area, coastal `lsm > threshold`, 2t-family QC, tp24 cap, season, orography), assigns the threshold on sub-daily rows and then aggregates to daily values, so its scores match the heatmap CSV exactly (checked for mx2t, 50 members, Europe, day 3, flat). For a ~300 000-case cell with 50 members it needs ~3 minutes and up to ~96 GB of memory; submit it as a batch job (`.venv/bin/python`, which provides the `scores` package).
 
 ### `diagnostics/qq/plot_qq_extremes.py` — Q-Q plot (warm + cold + cold-zoom panels)
 

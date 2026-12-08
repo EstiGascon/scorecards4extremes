@@ -11,6 +11,8 @@
 # job. Draws the combined multi-variable scorecard once every variable listed in
 # $S4E_COMBINE_SPEC has been scored; earlier invocations exit quietly.
 set -u
-SPEC=${S4E_COMBINE_SPEC:?"set S4E_COMBINE_SPEC to the plot_combined_variables.py spec file"}
+SPECS=${S4E_COMBINE_SPEC:?"set S4E_COMBINE_SPEC to one or more (space-separated) spec files"}
 source /home/moeg/scorecards4extremes/.venv/bin/activate
-python -u scripts/plot_combined_variables.py "$SPEC" --only-if-complete
+for spec in $SPECS; do
+    python -u scripts/plot_combined_variables.py "$spec" --only-if-complete
+done

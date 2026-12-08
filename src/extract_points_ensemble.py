@@ -372,6 +372,10 @@ def extract_ensemble_points(config, variable, fc1_path, fc2_path, fc1_name, fc2_
             grib_param = 'tp'
 
         for step in steps:
+            # A tp accumulation needs a full window: below accum_hours there is no
+            # earlier step to subtract, so the field holds only the rain since T+0.
+            if need_deaccum and step < accum_hours:
+                continue
             forecast_day = ((step - 1) // 24) + 1 if step > 0 else 1
 
             # Skip if not in requested forecast days

@@ -84,3 +84,6 @@ ERROR_/
 ecsbatch.log.*
 my_run.yaml
 submit_job_*.sh
+obs_clim_local/out_mx10ff_*
+diag_ens_*.out
+diag_ens_*.err

@@ -133,7 +133,10 @@ while true; do
             echo "  chunk$i: incomplete — resubmitting $CHUNK_CONFIG"
             # S4E_MAX_RETRIES=0: the watcher is the sole retry authority, so a
             # watcher-launched retry must not spawn its own untracked orphan.
-            OUT=$(sbatch --export=ALL,S4E_MAX_RETRIES=0 \
+            # S4E_CHUNK_RES (e.g. "--cpus-per-task=2 --mem=16G"), if set by the
+            # launcher, keeps retries at the same size as the original chunks.
+            # shellcheck disable=SC2086
+            OUT=$(sbatch ${S4E_CHUNK_RES:-} --export=ALL,S4E_MAX_RETRIES=0 \
                 "$REPO_ROOT/scripts/submit_job_quaver.sh" "$CHUNK_CONFIG")
             echo "    $OUT"
             JOB_IDS[$i]=$(echo "$OUT" | awk '{print $NF}')
@@ -173,7 +176,7 @@ for extra in "${EXTRA_CONFIGS[@]}"; do
     ALL_IDS="$ALL_IDS:$eid"
 done
 if [[ -n "${S4E_POST_SCRIPT:-}" ]]; then
-    pid=$(sbatch --parsable --dependency=afterany:"$ALL_IDS" "$S4E_POST_SCRIPT")
+    pid=$(sbatch --parsable --export=ALL --dependency=afterany:"$ALL_IDS" "$S4E_POST_SCRIPT")
     echo "Submitted post-processing job $pid ($S4E_POST_SCRIPT) after $ALL_IDS"
 fi
 

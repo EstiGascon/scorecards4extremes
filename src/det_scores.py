@@ -28,8 +28,23 @@ def _nan_mask(forecast, observation):
     return ~(np.isnan(forecast) | np.isnan(observation))
 
 
+def _same_precision(forecast, observation, threshold):
+    """Cast forecast, observation and threshold to float32 before event tests.
+
+    Observations/forecasts are stored as float32 in the extraction parquet, while
+    climatology thresholds are read as float64. Comparing them in mixed precision
+    makes exact ties (e.g. obs = T = -4.1, common at 0.1 degC / 0.1 mm resolution)
+    depend on rounding: float32(-4.1) = -4.0999999 > -4.1, so the tie was not
+    counted as an event. In a common precision a tie is always an event (>= / <=).
+    """
+    as32 = lambda a: (np.asarray(a, dtype=np.float32) if np.ndim(a)
+                      else np.float32(a))
+    return as32(forecast), as32(observation), as32(threshold)
+
+
 def calculate_ets(forecast, observation, threshold, event_type):
     """Equitable Threat Score"""
+    forecast, observation, threshold = _same_precision(forecast, observation, threshold)
     valid = _nan_mask(forecast, observation)
     fc_v, obs_v = forecast[valid], observation[valid]
     thr_v = threshold[valid] if isinstance(threshold, np.ndarray) else threshold
@@ -51,6 +66,7 @@ def calculate_ets(forecast, observation, threshold, event_type):
 
 def calculate_pss(forecast, observation, threshold, event_type):
     """Peirce Skill Score"""
+    forecast, observation, threshold = _same_precision(forecast, observation, threshold)
     valid = _nan_mask(forecast, observation)
     fc_v, obs_v = forecast[valid], observation[valid]
     thr_v = threshold[valid] if isinstance(threshold, np.ndarray) else threshold
@@ -75,6 +91,7 @@ def _hit_rate_false_alarm_rate(forecast, observation, threshold, event_type):
     H and F are the two quantities the extremal-dependence indices (EDI/SEDI) are
     built from. Returns (nan, nan) if there are no valid pairs or an empty margin.
     """
+    forecast, observation, threshold = _same_precision(forecast, observation, threshold)
     valid = _nan_mask(forecast, observation)
     fc_v, obs_v = forecast[valid], observation[valid]
     thr_v = threshold[valid] if isinstance(threshold, np.ndarray) else threshold
@@ -180,6 +197,7 @@ def bootstrap_confidence_interval(forecast, observation, threshold, event_type, 
 
 def calculate_pod(forecast, observation, threshold, event_type):
     """Probability of Detection"""
+    forecast, observation, threshold = _same_precision(forecast, observation, threshold)
     valid = _nan_mask(forecast, observation)
     fc_v, obs_v = forecast[valid], observation[valid]
     thr_v = threshold[valid] if isinstance(threshold, np.ndarray) else threshold
@@ -198,6 +216,7 @@ def calculate_pod(forecast, observation, threshold, event_type):
 
 def calculate_far(forecast, observation, threshold, event_type):
     """False Alarm Ratio"""
+    forecast, observation, threshold = _same_precision(forecast, observation, threshold)
     valid = _nan_mask(forecast, observation)
     fc_v, obs_v = forecast[valid], observation[valid]
     thr_v = threshold[valid] if isinstance(threshold, np.ndarray) else threshold
@@ -257,10 +276,13 @@ def calculate_twmae_components(forecast, observation, threshold, event_type):
     if N == 0:
         return nan_result
 
+    # Event classification in a common precision (see _same_precision); the
+    # costs below keep the input precision so the parts still sum to twMAE.
+    fc_c, obs_c, T_c = _same_precision(fc_v, obs_v, T_v)
     if event_type == 'below':
-        hit_m  = (obs_v <= T_v) & (fc_v <= T_v)
-        miss_m = (obs_v <= T_v) & (fc_v >  T_v)
-        fa_m   = (obs_v >  T_v) & (fc_v <= T_v)
+        hit_m  = (obs_c <= T_c) & (fc_c <= T_c)
+        miss_m = (obs_c <= T_c) & (fc_c >  T_c)
+        fa_m   = (obs_c >  T_c) & (fc_c <= T_c)
         T_miss = T_v[miss_m] if isinstance(T_v, np.ndarray) else T_v
         T_fa   = T_v[fa_m]   if isinstance(T_v, np.ndarray) else T_v
         hit_cost  = float(np.mean(np.abs(fc_v[hit_m] - obs_v[hit_m]))) if hit_m.sum() > 0 else 0.0
@@ -268,9 +290,9 @@ def calculate_twmae_components(forecast, observation, threshold, event_type):
         # FA cost: chaining function gives |min(fc,T) - min(obs,T)| = T - fc  (fc<=T, obs>T)
         fa_cost   = float(np.mean(T_fa - fc_v[fa_m]))                   if fa_m.sum()  > 0 else 0.0
     else:
-        hit_m  = (obs_v >= T_v) & (fc_v >= T_v)
-        miss_m = (obs_v >= T_v) & (fc_v <  T_v)
-        fa_m   = (obs_v <  T_v) & (fc_v >= T_v)
+        hit_m  = (obs_c >= T_c) & (fc_c >= T_c)
+        miss_m = (obs_c >= T_c) & (fc_c <  T_c)
+        fa_m   = (obs_c <  T_c) & (fc_c >= T_c)
         T_miss = T_v[miss_m] if isinstance(T_v, np.ndarray) else T_v
         T_fa   = T_v[fa_m]   if isinstance(T_v, np.ndarray) else T_v
         hit_cost  = float(np.mean(np.abs(fc_v[hit_m] - obs_v[hit_m]))) if hit_m.sum() > 0 else 0.0
@@ -377,6 +399,31 @@ def calculate_seeps(forecast, observation, station_ids, dry_threshold=0.2, min_o
         return np.nan
 
 
+def seeps_pointwise(forecast, observation, prob_dry, light_heavy, dry_threshold=0.2):
+    """SEEPS penalty for each forecast/observation pair, given an external
+    (climatological) dry probability and light/heavy boundary per pair.
+    Uses scores.categorical.seeps (Rodwell et al. 2010, Eq. 15). NaN where any
+    input is missing or prob_dry is outside the stability range [0.1, 0.85]."""
+    import xarray as xr
+    from scores.categorical import seeps as _seeps_fn
+
+    fc = np.asarray(forecast, dtype=float)
+    ob = np.asarray(observation, dtype=float)
+    p1 = np.asarray(prob_dry, dtype=float)
+    tlh = np.asarray(light_heavy, dtype=float)
+    out = np.full(len(fc), np.nan)
+    ok = ~(np.isnan(fc) | np.isnan(ob) | np.isnan(p1) | np.isnan(tlh))
+    if not ok.any():
+        return out
+    res = _seeps_fn(xr.DataArray(fc[ok], dims=['s']), xr.DataArray(ob[ok], dims=['s']),
+                    prob_dry=xr.DataArray(p1[ok], dims=['s']),
+                    light_heavy_threshold=xr.DataArray(tlh[ok], dims=['s']),
+                    dry_light_threshold=dry_threshold, mask_clim_extremes=True,
+                    preserve_dims='all')
+    out[ok] = np.asarray(res.values, dtype=float)
+    return out
+
+
 def calculate_all_scores(forecast, observation, threshold, event_type, selected_scores):
     """Calculate all requested scores"""
     scores = {}
@@ -466,6 +513,17 @@ def run_step6(config, data, threshold, event_type, model_names):
             # Fallback: calculate from step using consistent formula
             data['forecast_day'] = ((data['step'] - 1) / 24).astype(int) + 1
         
+        # SEEPS with an external climatology (scores.seeps.climatology:
+        # local_obs_climatology): per-row p1 / light-heavy boundary from the
+        # 20-year obs climatology files. Default remains the in-sample version.
+        seeps_cfg = cfg.get('seeps', {}) or {}
+        seeps_ext = ('SEEPS' in selected_scores
+                     and seeps_cfg.get('climatology') == 'local_obs_climatology')
+        if seeps_ext:
+            import threshold as _thr_mod
+            seeps_p1, seeps_tlh = _thr_mod.compute_seeps_climatology(config, data)
+            seeps_dry = float(seeps_cfg.get('dry_threshold', 0.2))
+
         results_by_day = []
         for day in sorted(data['forecast_day'].unique()):
             day_data = data[data['forecast_day'] == day]
@@ -500,16 +558,30 @@ def run_step6(config, data, threshold, event_type, model_names):
 
             # SEEPS (precip only) needs per-station climatology, so it is computed here from
             # the FULL day_data (with station_id), independent of the extreme-threshold mask.
-            if 'SEEPS' in selected_scores and 'station_id' in day_data.columns:
+            seeps_rows = None
+            if seeps_ext:
+                _s1 = seeps_pointwise(day_data['fc1_value'].values, day_data['obs_value'].values,
+                                      seeps_p1.loc[day_data.index].values,
+                                      seeps_tlh.loc[day_data.index].values, seeps_dry)
+                _s2 = seeps_pointwise(day_data['fc2_value'].values, day_data['obs_value'].values,
+                                      seeps_p1.loc[day_data.index].values,
+                                      seeps_tlh.loc[day_data.index].values, seeps_dry)
+                _ok = ~(np.isnan(_s1) | np.isnan(_s2))   # identical sample for both models
+                day_scores_fc1['SEEPS'] = float(np.mean(_s1[_ok])) if _ok.any() else np.nan
+                day_scores_fc2['SEEPS'] = float(np.mean(_s2[_ok])) if _ok.any() else np.nan
+                seeps_rows = (_s1[_ok], _s2[_ok],
+                              day_data['date'].values[_ok] if 'date' in day_data.columns else None)
+            elif 'SEEPS' in selected_scores and 'station_id' in day_data.columns:
                 _st = day_data['station_id'].values
                 day_scores_fc1['SEEPS'] = calculate_seeps(day_data['fc1_value'].values, day_data['obs_value'].values, _st)
                 day_scores_fc2['SEEPS'] = calculate_seeps(day_data['fc2_value'].values, day_data['obs_value'].values, _st)
 
             # Count exceedances (obs crossing the threshold)
+            _, _obs32, _thr32 = _same_precision(obs_day, obs_day, day_threshold)
             if event_type == 'below':
-                n_exceedances = int(np.sum(obs_day <= day_threshold))
+                n_exceedances = int(np.sum(_obs32 <= _thr32))
             else:
-                n_exceedances = int(np.sum(obs_day >= day_threshold))
+                n_exceedances = int(np.sum(_obs32 >= _thr32))
 
             # Combine scores
             # For per-station thresholds (array), store mean for reporting
@@ -532,6 +604,9 @@ def run_step6(config, data, threshold, event_type, model_names):
                     day_scores[f'{comp}_fc1']  = day_scores_fc1[comp]
                     day_scores[f'{comp}_fc2']  = day_scores_fc2[comp]
                     day_scores[f'{comp}_diff'] = day_scores_fc2[comp] - day_scores_fc1[comp]
+
+            if seeps_rows is not None:
+                day_scores['SEEPS_n'] = int(len(seeps_rows[0]))
 
             # Bootstrap significance for this day
             if config.get('bootstrap', {}).get('enabled', False):
@@ -596,6 +671,29 @@ def run_step6(config, data, threshold, event_type, model_names):
                         else:
                             is_significant = False
                         day_scores[f'{score_name}_is_significant'] = is_significant
+
+                # SEEPS (external clim): paired block bootstrap over dates of the
+                # mean per-pair penalty difference, on the SEEPS sample itself.
+                if seeps_rows is not None and len(seeps_rows[0]):
+                    _s1, _s2, _d = seeps_rows
+                    if _d is not None:
+                        _u, _inv = np.unique(_d, return_inverse=True)
+                    else:
+                        _u, _inv = np.arange(len(_s1)), np.arange(len(_s1))
+                    _sum1 = np.bincount(_inv, weights=_s1, minlength=len(_u))
+                    _sum2 = np.bincount(_inv, weights=_s2, minlength=len(_u))
+                    _cnt = np.bincount(_inv, minlength=len(_u)).astype(float)
+                    _diffs = []
+                    for _ in range(n_boot):
+                        _dr = rng.integers(0, len(_u), len(_u))
+                        _c = _cnt[_dr].sum()
+                        if _c > 0:
+                            _diffs.append((_sum2[_dr].sum() - _sum1[_dr].sum()) / _c)
+                    _lo = np.percentile(_diffs, 100 * alpha / 2)
+                    _hi = np.percentile(_diffs, 100 * (1 - alpha / 2))
+                    day_scores['SEEPS_is_significant'] = not (_lo <= 0.0 <= _hi)
+                    day_scores['SEEPS_diff_ci_low'] = float(_lo)
+                    day_scores['SEEPS_diff_ci_high'] = float(_hi)
             day_scores['n_samples'] = day_scores_fc1['n_samples']
             
             results_by_day.append(day_scores)

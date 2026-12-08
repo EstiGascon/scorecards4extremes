@@ -1024,7 +1024,7 @@ def _compute_quantile_score(members, obs, event_type):
     """Quantile score at the extreme quantile (p99 for above, p01 for below).
 
     Extracts the ensemble's alpha-quantile as a point forecast and evaluates
-    it with the pinball loss. Matches the ens_scores.py implementation.
+    it with the pinball loss. LEGACY (backend: quaver); not used by active configs.
     """
     n_samples, n_members = members.shape
     alpha = 0.99 if event_type == 'above' else 0.01
@@ -1045,7 +1045,10 @@ def _compute_quantile_score(members, obs, event_type):
 
 
 def _compute_tw_quantile_score(members, obs, threshold, event_type):
-    """Threshold-weighted quantile score per Taggart (2022).
+    """LEGACY (backend: quaver, no active config). Single α=0.99/0.01 with a step
+    quantile; differs from ens_scores.py (mean over _TW_QS_ALPHAS, linear quantile).
+
+    Threshold-weighted quantile score per Taggart (2022).
 
     Uses the chaining function g(x) = max(x, T) for upper tail (min for lower):
       twQS_alpha(q, y) = qs_alpha(g(q), g(y))

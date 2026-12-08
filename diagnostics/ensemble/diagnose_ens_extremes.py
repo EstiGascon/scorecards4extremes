@@ -15,7 +15,7 @@ generates two diagnostic figures for one (day, season, orography) condition:
     identity twCRPS = 2 * integral_0^1 twQS_alpha d(alpha) (Gneiting & Ranjan,
     2011) means twCRPS is the continuous integral of the pinball loss over
     EVERY quantile level, while the reported twQS is the mean of only 3
-    discrete levels (alpha = 0.90/0.95/0.99 by default). A model that performs
+    discrete levels (alpha = 0.90/0.95/0.98 above, 0.10/0.05/0.02 below, by default). A model that performs
     differently across quantile levels can therefore win one score and lose
     the other; panel 3 makes this mechanism visible directly.
     1. Tail predictive CDFs vs observed CDF     (what twCRPS integrates)
@@ -63,7 +63,6 @@ import matplotlib.patches as mpatches
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
-import xarray as xr
 import yaml
 
 # Repo root (parent of diagnostics/) first so `case_studies` and `src` resolve
@@ -75,11 +74,12 @@ for _p in (_REPO, _REPO / "src", _DIAG, _HERE):
     sys.path.insert(0, str(_p))
 
 import _style  # noqa: E402
-from ens_scores import calculate_ensemble_scores, _TW_QS_ALPHAS, _alpha_label  # noqa: E402
-from scores.continuous import tw_quantile_score  # noqa: E402
+from ens_scores import (calculate_ensemble_scores, add_climatology_reference,  # noqa: E402
+                        _TW_QS_ALPHAS, _alpha_label)
 import threshold as _thr_module  # noqa: E402  (src/threshold.py)
 from run import _aggregate_to_daily_mean  # noqa: E402  (exact pipeline daily aggregation)
 import season_utils  # noqa: E402
+from utils import physical_variable  # noqa: E402
 
 warnings.filterwarnings("ignore")
 
@@ -89,6 +89,9 @@ warnings.filterwarnings("ignore")
 
 VARIABLE_LABELS = {
     "2t":     ("2m Temperature",    "°C"),
+    "mx2t":   ("Daily max 2m Temperature", "°C"),
+    "mn2t":   ("Daily min 2m Temperature", "°C"),
+    "mx10ff": ("Daily max 10m Wind Speed", "m/s"),
     "10ff":   ("10m Wind Speed",    "m/s"),
     "tp24":   ("24h Precipitation", "mm"),
     "aod500": ("AOD 500 nm",        ""),
@@ -135,9 +138,11 @@ def get_model_names(config):
 
 def resolve_orog_range(config, orog):
     """Return (lo, hi) orography band, honouring config.filter.orography_ranges."""
-    raw = config.get("filter", {}).get("orography_ranges", {})
+    raw = config.get("filter", {}).get("orography_ranges", {}) or {}
+    if orog.lower() in raw:                      # config names (flat/hilly/complex)
+        return tuple(raw[orog.lower()])
     key = {"flat": "low", "hilly": "mid", "complex": "high"}.get(orog.lower(), orog.lower())
-    if key in raw:
+    if key in raw:                               # older configs (low/mid/high)
         return tuple(raw[key])
     if orog.lower() in OROG_FALLBACK:
         return OROG_FALLBACK[orog.lower()]
@@ -155,20 +160,25 @@ def find_parquet(config, day):
 
 
 def filter_ensemble(df, config, season, orog_range):
-    """Apply the pipeline's ENSEMBLE-path filters to one batch: physical-bounds
-    QC (obs + every member) then season then orography.
-
-    NB: the ensemble scoring loop in run.py deliberately does NOT apply the
-    coastal (lsm) filter or a re-clip of area/date — those are extraction-time
-    concerns. We match that exactly so the scores reproduce the heatmap CSV.
+    """Apply the pipeline's ENSEMBLE-path filters (run.py, streaming ensemble
+    loop) to one batch, in the same order: area (only if the extraction was not
+    already area-limited), coastal stations, physical-bounds QC (obs + every
+    member; 2t/mx2t/mn2t), tp24 cap, then season and orography.
     """
-    cfg = config.get("filter", {})
+    cfg = config.get("filter", {}) or {}
     var = config.get("variable", "")
     member_cols = [c for c in df.columns
                    if c.startswith("fc1_member_") or c.startswith("fc2_member_")]
 
+    # Area and coastal filters (as run.py's ensemble path)
+    if cfg.get("area") and not config.get("extract_points", {}).get("area"):
+        import filter as _filter_mod
+        df = _filter_mod.apply_area_filter(df, cfg["area"])
+    if cfg.get("remove_coastal_stations", True) and "lsm" in df.columns:
+        df = df[df["lsm"] > cfg.get("coastal_lsm_threshold", 0.9)]
+
     # Physical-bounds QC on the observation AND every member (matches run.py).
-    if var == "2t":
+    if physical_variable(var) == "2t":
         lo_t = cfg.get("min_valid_temperature", -60.0)
         hi_t = cfg.get("max_valid_temperature", 60.0)
         vm = (df["obs_value"] >= lo_t) & (df["obs_value"] <= hi_t)
@@ -251,6 +261,7 @@ def compute_official_scores(df, thr_arr, event_type, config):
                "ens_mean_bias", "ens_mean_rmse"])
     cfg_scores = list(config.get("scores", {}).get("ensemble", []))
     selected = list(dict.fromkeys(base + cfg_scores))  # union, order-preserving
+    add_climatology_reference(config, df, event_type)  # BSS / CRPSS references
     sc1 = calculate_ensemble_scores(df, thr_arr, event_type, selected, "fc1",
                                     tw_qs_alphas=tw_qs_alphas)
     sc2 = calculate_ensemble_scores(df, thr_arr, event_type, selected, "fc2",
@@ -265,23 +276,19 @@ def _member_matrix(df, prefix):
 
 
 def twqs_grid(members, obs, thr_arr, alphas, event_type):
-    """Exact threshold-weighted quantile score at each α (pipeline formula).
+    """Threshold-weighted quantile score at each α, vectorised over all α.
 
-    Uses scores.continuous.tw_quantile_score with the tail weight interval,
-    identical to ens_scores.calculate_ensemble_scores.
+    Same formula as scores.continuous.tw_quantile_score with the tail interval
+    used by ens_scores (chaining v(x) = max(x, T) above / min(x, T) below, then
+    the pinball loss of the ensemble α-quantile, linear interpolation), checked
+    to agree to 1e-15. One np.quantile call for all α instead of one xarray +
+    scores call per α (which took > 40 min for ~3e5 cases x 50 members).
     """
-    fcst = xr.DataArray(members, dims=["sample", "ensemble"])
-    obs_da = xr.DataArray(obs, dims=["sample"])
-    thr_da = xr.DataArray(thr_arr, dims=["sample"])
-    interval = (thr_da, np.inf) if event_type == "above" else (-np.inf, thr_da)
-    out = []
-    for a in alphas:
-        q = fcst.quantile(a, dim="ensemble")
-        try:
-            out.append(float(tw_quantile_score(q, obs_da, a, interval_where_one=interval)))
-        except Exception:
-            out.append(np.nan)
-    return np.array(out)
+    a = np.asarray(alphas, dtype=float)
+    q = np.quantile(members, a, axis=1)                  # (n_alpha, n_case)
+    v = np.maximum if event_type == "above" else np.minimum
+    d = v(obs, thr_arr)[None, :] - v(q, thr_arr[None, :])
+    return np.mean(np.where(d >= 0, a[:, None] * d, (a[:, None] - 1.0) * d), axis=1)
 
 
 def coverage_curve(members, obs, alphas):
@@ -309,20 +316,23 @@ def rank_histogram(members, obs):
 def spread_skill(members, obs, n_bins=10):
     """Binned ensemble spread vs RMSE of the ensemble mean.
 
-    Returns (bin_spread, bin_rmse). The 1:1 line is perfect reliability of the
-    spread; points below it → under-dispersion.
+    Returns (bin_spread, bin_rmse). Same definition as the scorecard's
+    spread_skill_ratio: spread = sqrt((M+1)/M * mean unbiased variance),
+    so a statistically consistent ensemble of any size lies on the 1:1 line;
+    points below it → under-dispersion.
     """
-    spread = members.std(axis=1, ddof=1)
+    M = members.shape[1]
+    var = members.var(axis=1, ddof=1) * (M + 1.0) / M
     err = members.mean(axis=1) - obs
-    order = np.argsort(spread)
-    spread, err = spread[order], err[order]
-    edges = np.linspace(0, len(spread), n_bins + 1).astype(int)
+    order = np.argsort(var)
+    var, err = var[order], err[order]
+    edges = np.linspace(0, len(var), n_bins + 1).astype(int)
     bs, br = [], []
     for i in range(n_bins):
         s, e = edges[i], edges[i + 1]
         if e - s < 5:
             continue
-        bs.append(spread[s:e].mean())
+        bs.append(np.sqrt(var[s:e].mean()))
         br.append(np.sqrt(np.mean(err[s:e] ** 2)))
     return np.array(bs), np.array(br)
 
@@ -381,6 +391,14 @@ def _pct(a, b):
     return (b - a) / abs(a) * 100.0
 
 
+_CONFIG_ALPHAS = None   # set in main(): config scores.tw_qs_alphas, if any
+
+
+def _official_alphas(event_type):
+    """twQS levels actually scored: the config's tw_qs_alphas, else the pipeline default."""
+    return (_CONFIG_ALPHAS or _TW_QS_ALPHAS)[event_type]
+
+
 def build_narrative(sc1, sc2, m1, m2, event_type, unit, cov_alpha, cov1, cov2, sig):
     """Plain-language attribution of any twCRPS vs twQS disagreement."""
     L = []
@@ -393,8 +411,8 @@ def build_narrative(sc1, sc2, m1, m2, event_type, unit, cov_alpha, cov1, cov2, s
 
     tw_w = winner(sc1.get("twCRPS", np.nan), sc2.get("twCRPS", np.nan))
     qs_w = winner(sc1.get("tw_quantile_score", np.nan), sc2.get("tw_quantile_score", np.nan))
-    alphas = _TW_QS_ALPHAS[event_type]
-    deepest = alphas[-1]
+    alphas = _official_alphas(event_type)
+    deepest = max(alphas) if event_type == "above" else min(alphas)
     deepest_key = f"tw_quantile_score_{_alpha_label(deepest)}"
     q99_w = winner(sc1.get(deepest_key, np.nan), sc2.get(deepest_key, np.nan))
 
@@ -413,8 +431,7 @@ def build_narrative(sc1, sc2, m1, m2, event_type, unit, cov_alpha, cov1, cov2, s
         L.append(">> DISAGREEMENT — see panel 3: the twQS(alpha) curves for the two")
         L.append("   models must CROSS somewhere in the tail. One model is better on")
         L.append("   most of the alpha-axis (→ wins the integral, twCRPS); the other is")
-        L.append("   better specifically near the discrete levels used for twQS (often")
-        L.append("   dominated by the noisy, data-sparse alpha=0.99 point).")
+        L.append("   better specifically near the discrete levels used for twQS.")
         L.append("   Neither score is 'wrong' — they summarise different portions of")
         L.append("   the same alpha-axis. Use panel 3 to see where the crossover is.")
     else:
@@ -427,7 +444,7 @@ def build_narrative(sc1, sc2, m1, m2, event_type, unit, cov_alpha, cov1, cov2, s
     a_ext = cov_alpha[-1] if event_type == "above" else cov_alpha[0]
     c1 = cov1[-1] if event_type == "above" else cov1[0]
     c2 = cov2[-1] if event_type == "above" else cov2[0]
-    L.append(f"Coverage at α={a_ext:.2f}: target {a_ext:.2f} | {m1}={c1:.2f}  {m2}={c2:.2f}")
+    L.append(f"Coverage at α={a_ext:.4g}: target {a_ext:.4g} | {m1}={c1:.3f}  {m2}={c2:.3f}")
     for nm, c in ((m1, c1), (m2, c2)):
         if np.isfinite(c):
             if c < a_ext - 0.01:
@@ -440,8 +457,9 @@ def build_narrative(sc1, sc2, m1, m2, event_type, unit, cov_alpha, cov1, cov2, s
 
     ssr1 = sc1.get("extreme_spread_skill_ratio", np.nan)
     ssr2 = sc2.get("extreme_spread_skill_ratio", np.nan)
-    L.append(f"Extreme spread-skill ratio (1 = ideal): {m1}={ssr1:.2f}  {m2}={ssr2:.2f}")
-    L.append("   <1 under-dispersive (over-confident), >1 over-dispersive.")
+    L.append(f"Extreme spread-skill ratio (obs-conditioned): {m1}={ssr1:.2f}  {m2}={ssr2:.2f}")
+    L.append("   Conditioning on observed extremes gives <1 even for a reliable ensemble")
+    L.append("   (~0.6 in a synthetic test); compare the two models, not each against 1.")
 
     if sig:
         flags = [k.replace("_is_significant", "") for k, v in sig.items()
@@ -469,10 +487,10 @@ def figure_score_attribution(members1, members2, obs, thr_arr, sc1, sc2, meta, o
     # underlying distribution, not just the extreme ones — restricting the
     # grid to the tail alone breaks this panel's own validating identity
     # (the boxed "2·∫twQS dα" check would then read ≈0, not ≈twCRPS).
-    # The OFFICIAL reported levels (now at-or-beyond the extreme threshold's
-    # own percentile — see _TW_QS_ALPHAS) are simply marked on top as the
-    # dotted reference lines.
-    official = _TW_QS_ALPHAS[event_type]
+    # The OFFICIAL reported levels (_TW_QS_ALPHAS or scores.tw_qs_alphas) are
+    # marked on top as dotted reference lines. Beyond α ≈ M/(M+1) (0.98 for 50
+    # members) the ensemble quantile is just the largest member(s).
+    official = _official_alphas(event_type)
     if event_type == "above":
         grid = np.unique(np.round(np.concatenate(
             [np.linspace(0.50, 0.999, 100), official]), 5))
@@ -496,36 +514,38 @@ def figure_score_attribution(members1, members2, obs, thr_arr, sc1, sc2, meta, o
         fontsize=13.5, fontweight="bold")
 
     # ── Panel 1: tail predictive CDFs vs observed CDF ────────────────────────
+    # In exceedance space (value − own station threshold), so cases from stations
+    # with different climates are comparable and the threshold is 0 everywhere.
     ax = axes[0, 0]
-    all_vals = np.concatenate([obs, members1.ravel(), members2.ravel()])
+    ex1 = (members1 - thr_arr[:, None]).ravel()
+    ex2 = (members2 - thr_arr[:, None]).ravel()
+    exo = obs - thr_arr
+    all_vals = np.concatenate([exo, ex1, ex2])
     if event_type == "above":
-        zlo, zhi = T - 0.5 * np.std(obs), np.nanpercentile(all_vals, 99.5)
+        zlo, zhi = -0.5 * np.std(exo), np.nanpercentile(all_vals, 99.5)
     else:
-        zlo, zhi = np.nanpercentile(all_vals, 0.5), T + 0.5 * np.std(obs)
+        zlo, zhi = np.nanpercentile(all_vals, 0.5), 0.5 * np.std(exo)
     zs = np.linspace(zlo, zhi, 200)
-    # Mean forecast CDF over cases = ECDF of the pooled member values (every case
-    # contributes the same M members), computed cheaply via searchsorted.
-    pooled1 = np.sort(members1.ravel())
-    pooled2 = np.sort(members2.ravel())
+    pooled1 = np.sort(ex1)
+    pooled2 = np.sort(ex2)
     F1 = np.searchsorted(pooled1, zs, side="right") / pooled1.size
     F2 = np.searchsorted(pooled2, zs, side="right") / pooled2.size
-    Gobs = np.searchsorted(np.sort(obs), zs, side="right") / obs.size
+    Gobs = np.searchsorted(np.sort(exo), zs, side="right") / exo.size
     ax.plot(zs, F1, color=C1, lw=2.2, label=f"{m1} mean CDF")
     ax.plot(zs, F2, color=C2, lw=2.2, label=f"{m2} mean CDF")
     ax.plot(zs, Gobs, color=COBS, lw=2.5, label="Observed CDF")
-    ax.axvline(T, color=_style.C_THRESHOLD, ls="--", lw=1.5, label=f"Threshold T={T:.1f}")
+    ax.axvline(0, color=_style.C_THRESHOLD, ls="--", lw=1.5, label="Station threshold")
     if event_type == "above":
-        ax.axvspan(T, zhi, color="gold", alpha=0.08)
+        ax.axvspan(0, zhi, color="gold", alpha=0.08)
     else:
-        ax.axvspan(zlo, T, color="gold", alpha=0.08)
-    ax.set_xlim(zlo, zhi)
-    ax.set_ylim(0, 1.02)
-    ax.set_xlabel(f"Value z  ({unit})")
-    ax.set_ylabel("Cumulative probability  F(z)")
-    ax.set_title("1 · Forecast vs observed CDF in the tail\n"
-                 "twCRPS = ∫[F(z) − 1{obs≤z}]² dz  over the shaded region (z ≥ T)",
+        ax.axvspan(zlo, 0, color="gold", alpha=0.08)
+    ax.set_xlabel(f"Value − station threshold ({unit})")
+    ax.set_ylabel("Cumulative probability")
+    ax.set_title("1 · Tail predictive CDFs vs observed CDF\n"
+                 "twCRPS integrates [F(z) − 1{obs≤z}]² over the shaded tail",
                  fontsize=10.5)
-    ax.legend(fontsize=8, loc="lower right")
+    ax.legend(fontsize=8.5)
+    ax.grid(alpha=0.3)
 
     # ── Panel 2: quantile-coverage / reliability curve ───────────────────────
     ax = axes[0, 1]
@@ -727,18 +747,21 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True)
     ap.add_argument("--day", type=int, default=5)
-    ap.add_argument("--season", default="JJA")
-    ap.add_argument("--orog", default="low")
+    ap.add_argument("--season", default=None,
+                    help="Season (DJF, MAM, JJA, SON or month initials); default: all months")
+    ap.add_argument("--orog", default="flat", help="flat / hilly / complex (default flat)")
     ap.add_argument("--output-dir", default=None,
                     help="Default: case_study_output/ens_diagnostics/<config stem>")
     args = ap.parse_args()
 
     _style.apply_style()
     config = load_config(args.config)
+    global _CONFIG_ALPHAS
+    _CONFIG_ALPHAS = config.get("scores", {}).get("tw_qs_alphas")
     var = config["variable"]
     m1, m2 = get_model_names(config)
     model_names = {"fc1_name": m1, "fc2_name": m2}
-    var_disp, unit = VARIABLE_LABELS.get(var, (var, ""))
+    var_disp, unit = VARIABLE_LABELS.get(var, VARIABLE_LABELS.get(physical_variable(var), (var, "")))
 
     orog_range = resolve_orog_range(config, args.orog)
     parquet = find_parquet(config, args.day)
@@ -782,10 +805,10 @@ def main():
     out_dir = Path(args.output_dir) if args.output_dir else \
         _REPO / "case_study_output" / "ens_diagnostics" / Path(args.config).stem
     out_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"{var}_day{args.day}_{args.season}_{args.orog}"
+    tag = f"{var}_day{args.day}_{args.season or 'all'}_{args.orog}"
 
     meta = dict(m1=m1, m2=m2, event_type=event_type, unit=unit, var_disp=var_disp,
-                day=args.day, season=args.season, orog=args.orog,
+                day=args.day, season=args.season or "all seasons", orog=args.orog,
                 n_case=len(obs), n_ext=n_ext, sig=sig)
 
     figure_score_attribution(members1, members2, obs, thr_arr, sc1, sc2, meta,

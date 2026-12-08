@@ -1,8 +1,12 @@
 # NH-extratropics twin of config_mn2t_ens_quaver_p1obsclim_aifsvsifs_fullyear.yaml
 # area=nh_extratropics; unique extraction/results dirs; else identical.
+# Updated 2026-11-10: end_date extended 2026-03-19 -> 2026-05-31 and MAM added
+# to the season list, to get a real MAM 2026 season. NOTE: AIFS-ENS changes
+# model version shortly after 2026-03-19, so MAM 2026 uses a different AIFS-ENS
+# model version than JJA/SON/DJF — not strictly like-for-like.
 variable: mn2t
 start_date: '2025-07-02'
-end_date: '2026-03-19'
+end_date: '2026-05-31'
 mode: ensemble
 backend: quaver_extract
 steps:
@@ -104,6 +108,7 @@ filter:
   lead_times: null
   season:
   - DJF
+  - MAM
   - JJA
   - SON
   orography_type:

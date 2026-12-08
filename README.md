@@ -41,6 +41,7 @@ For a full step-by-step walkthrough, see [docs/QUICKSTART.md](docs/QUICKSTART.md
 | [docs/INSTALL.md](docs/INSTALL.md) | System dependencies, virtual environment, Metview, ECMWF-only features |
 | [docs/QUICKSTART.md](docs/QUICKSTART.md) | Step-by-step first run in 5 steps |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Full reference — config schema, pipeline steps, scores, threshold methods, diagnostics |
+| [docs/CLAUDE_CONFIGS_AND_JOBS.md](docs/CLAUDE_CONFIGS_AND_JOBS.md) | Creating configs and running jobs by instructing Claude Code — what to ask, what to check |
 | [docs/SCIENCE.md](docs/SCIENCE.md) | Mathematical definitions of all scores |
 | [docs/COMPUTING.md](docs/COMPUTING.md) | Hardware requirements, SLURM config, runtime estimates |
 | [docs/CASE_STUDIES.md](docs/CASE_STUDIES.md) | Case-study identification and visualisation tools |

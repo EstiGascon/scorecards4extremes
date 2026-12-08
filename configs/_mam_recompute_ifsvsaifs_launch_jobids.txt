@@ -1,0 +1,76 @@
+# IFS-ENS vs AIFS-ENS fullyear recompute (incl. MAM 2026), 2026-11-10
+# Period: 2025-07-02 -> 2026-05-31, all 4 seasons (DJF/MAM/JJA/SON), Europe + NH extratropics.
+# mx2t/mn2t use the new dedicated daily-max/min obs climatology (clim_mx2t_*/clim_mn2t_*).
+# tp24 recomputed for both native grid and 0.25-degree conservative-interpolation grid,
+# via live MARS+STVL retrieval (local_grib mirrors were stale, stopped ~Mar 2026).
+# NOTE: MAM 2026 uses a newer AIFS-ENS model version than JJA2025/SON2025/DJF2025-26 —
+# not strictly like-for-like; flag in any write-up.
+
+## mx2t p99, quaver_extract (FDB), Europe — 13 chunks
+38498176 38498177 38498178 38498179 38498180 38498181 38498182 38498184 38498187 38498188 38498189 38498190 38498191
+watcher: 38498201
+
+## mx2t p99, quaver_extract (FDB), NH extratropics — 13 chunks
+38498204 38498205 38498208 38498209 38498212 38498216 38498217 38498221 38498222 38498223 38498224 38498225 38498229
+watcher: (see log — submitted after NH mx2t split; check configs/_chunks/config_mx2t_ens_quaver_p99obsclim_aifsvsifs_fullyear_nhextrop/job_ids.txt)
+
+## mn2t p1, quaver_extract (FDB), Europe — 9 chunks
+38498240 38498241 38498242 38498243 38498245 38498246 38498247 38498248 38498249
+watcher: 38498239 (submitted before split in this log ordering — see job_ids.txt for authoritative list)
+
+## mn2t p1, quaver_extract (FDB), NH extratropics — 14 chunks
+38498266 38498267 38498268 38498270 38498271 38498272 38498274 38498275 38498278 38498279 38498281 38498282 38498283 38498286
+watcher: 38498265
+
+## tp24 p99, live MARS+STVL, native grid, Europe — 20 chunks
+38498310 38498312 38498316 38498319 38498323 38498326 38498329 38498331 38498332 38498333 38498334 38498335 38498336 38498337 38498338 38498340 38498341 38498343 38498344 38498345
+watcher: 38498309
+
+## tp24 p99, live MARS+STVL, native grid, NH extratropics — 20 chunks
+38498367 38498368 38498369 38498371 38498372 38498373 38498374 38498375 38498376 38498377 38498378 38498379 38498380 38498381 38498383 38498384 38498385 38498386 38498387 38498388
+watcher: 38498363
+
+## tp24 p99, live MARS+STVL, 0.25deg conservative-interp grid, Europe — 20 chunks
+# chunks 0-8 submitted directly; chunk9 failed once (AssocMaxSubmitJobLimit transient?) then retried OK;
+# chunks 10-19 + watcher hit the account's 100-job submit quota and were queued for
+# opportunistic submission by scripts (scratchpad)/submit_remaining_tp24.sh — see appended entries below.
+38498409 38498410 38498411 38498412 38498413 38498414 38498415 38498416 38498418 38498445
+
+## tp24 p99, live MARS+STVL, 0.25deg conservative-interp grid, NH extratropics — 20 chunks
+# all 20 chunks + watcher queued for opportunistic submission (quota), see appended entries below
+# (chunk configs already generated, not yet submitted as of this line)
+
+## --- entries below this line are appended automatically by submit_remaining_tp24.sh ---
+2026-11-10T17:26:55+00:00 : tp24_regrid025_europe_chunk10 : Submitted batch job 38499501
+2026-11-10T17:26:56+00:00 : tp24_regrid025_europe_chunk11 : Submitted batch job 38499502
+2026-11-10T17:28:56+00:00 : tp24_regrid025_europe_chunk12 : Submitted batch job 38499938
+2026-11-10T17:30:56+00:00 : tp24_regrid025_europe_chunk13 : Submitted batch job 38500413
+2026-11-10T17:32:56+00:00 : tp24_regrid025_europe_chunk14 : Submitted batch job 38500860
+2026-11-10T17:32:56+00:00 : tp24_regrid025_europe_chunk15 : Submitted batch job 38500861
+2026-11-10T17:32:57+00:00 : tp24_regrid025_europe_chunk16 : Submitted batch job 38500865
+2026-11-10T17:32:57+00:00 : tp24_regrid025_europe_chunk17 : Submitted batch job 38500868
+2026-11-10T17:32:58+00:00 : tp24_regrid025_europe_chunk18 : Submitted batch job 38500869
+2026-11-10T17:32:58+00:00 : tp24_regrid025_europe_chunk19 : Submitted batch job 38500870
+2026-11-10T17:32:58+00:00 : tp24_regrid025_europe_watcher : Submitted batch job 38500872
+2026-11-10T17:32:58+00:00 : tp24_regrid025_nhextrop_chunk0 : Submitted batch job 38500875
+2026-11-10T17:32:58+00:00 : tp24_regrid025_nhextrop_chunk1 : Submitted batch job 38500876
+2026-11-10T17:32:58+00:00 : tp24_regrid025_nhextrop_chunk2 : Submitted batch job 38500877
+2026-11-10T17:34:59+00:00 : tp24_regrid025_nhextrop_chunk3 : Submitted batch job 38501396
+2026-11-10T17:36:59+00:00 : tp24_regrid025_nhextrop_chunk4 : Submitted batch job 38502110
+2026-11-10T17:36:59+00:00 : tp24_regrid025_nhextrop_chunk5 : Submitted batch job 38502112
+2026-11-10T17:36:59+00:00 : tp24_regrid025_nhextrop_chunk6 : Submitted batch job 38502113
+2026-11-10T17:36:59+00:00 : tp24_regrid025_nhextrop_chunk7 : Submitted batch job 38502114
+2026-11-10T17:37:00+00:00 : tp24_regrid025_nhextrop_chunk8 : Submitted batch job 38502116
+2026-11-10T17:37:00+00:00 : tp24_regrid025_nhextrop_chunk9 : Submitted batch job 38502118
+2026-11-10T17:37:00+00:00 : tp24_regrid025_nhextrop_chunk10 : Submitted batch job 38502121
+2026-11-10T17:51:00+00:00 : tp24_regrid025_nhextrop_chunk11 : Submitted batch job 38505898
+2026-11-10T17:51:00+00:00 : tp24_regrid025_nhextrop_chunk12 : Submitted batch job 38505904
+2026-11-10T17:53:01+00:00 : tp24_regrid025_nhextrop_chunk13 : Submitted batch job 38506305
+2026-11-10T21:35:03+00:00 : tp24_regrid025_nhextrop_chunk14 : Submitted batch job 38559571
+2026-11-10T21:37:03+00:00 : tp24_regrid025_nhextrop_chunk15 : Submitted batch job 38559994
+2026-11-10T21:37:03+00:00 : tp24_regrid025_nhextrop_chunk16 : Submitted batch job 38559995
+2026-11-10T21:37:04+00:00 : tp24_regrid025_nhextrop_chunk17 : Submitted batch job 38560006
+2026-11-10T21:37:04+00:00 : tp24_regrid025_nhextrop_chunk18 : Submitted batch job 38560008
+2026-11-10T22:25:05+00:00 : tp24_regrid025_nhextrop_chunk19 : Submitted batch job 38571409
+2026-11-10T22:25:05+00:00 : tp24_regrid025_nhextrop_watcher : Submitted batch job 38571410
+2026-11-10T22:25:05+00:00 : ALL REMAINING tp24 regrid025 JOBS SUBMITTED (32 total)

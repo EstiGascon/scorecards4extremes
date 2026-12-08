@@ -1545,6 +1545,8 @@ def _compute_vtb_direct_det_scores(config, dates, steps):
         # Per-step scoring
         # ------------------------------------------------------------------
         for step_h in steps:
+            if variable == 'tp24' and step_h < 24:
+                continue   # no full 24 h window before T+24 (field = rain since T+0)
             step_td = pd.to_timedelta(f"{step_h}h")
             try:
                 if variable == 'tp24':
@@ -1837,6 +1839,8 @@ def _compute_vtb_direct_ens_scores(config, dates, steps):
         # Per-step scoring
         # ------------------------------------------------------------------
         for step_h in steps:
+            if variable == 'tp24' and step_h < 24:
+                continue   # no full 24 h window before T+24 (field = rain since T+0)
             step_td = pd.to_timedelta(f"{step_h}h")
             try:
                 if variable == 'tp24':

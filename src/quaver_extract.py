@@ -34,6 +34,11 @@ re-run, dates whose tmp files already exist are skipped. Once all dates are
 processed the tmp files are merged into the final
 `<variable>_<fc1>_vs_<fc2>_day<N>.parquet` files and _tmp is removed.
 
+With `extract_points.defer_merge: true` the run stops after filling _tmp (no
+final files, _tmp kept). Several such runs with disjoint date ranges can share
+one output_path to extract a slow chunk in parallel; a last normal run over the
+full range then skips every cached date and only does the merge.
+
 Requires (on ECMWF Atos):
     module load quaver/3.6.4      # provides vtb + metview
 NB: metview must be imported AFTER vtb (handled by quaver_backend._load_vtb).
@@ -368,6 +373,11 @@ def _extract_one_date(config, date, step_hours, accum_hours,
     rows_by_day = {}
 
     for h in step_hours:
+        # An accumulated variable (tp24) needs a full window: at steps shorter
+        # than accum_hours there is no earlier step to subtract, and the raw
+        # field would only hold the precipitation since initialisation.
+        if accum_hours > 0 and h < accum_hours:
+            continue
         step_td = pd.to_timedelta(f"{h}h")
         vtime = date + step_td
         forecast_day = step_to_day_map.get(h, _step_to_forecast_day(h))
@@ -588,6 +598,11 @@ def run_step3(config, paths, preprocess_settings):
             df.to_parquet(tmp_dir / f"{date_str}_day{day}.parquet",
                           compression='snappy', index=False)
         gc.collect()
+
+    if ep.get('defer_merge', False):
+        print("\n  defer_merge=true: per-date files left in _tmp, final merge skipped")
+        return {'output_path': output_path, 'save_format': save_format,
+                'fc1_name': fc1_name, 'fc2_name': fc2_name}
 
     # -------- merge tmp → final per-day files --------
     print("\n  Merging per-date files into final forecast-day parquet files...")
@@ -846,6 +861,11 @@ def _extract_one_date_ensemble(config, date, step_hours, accum_hours,
     rows_by_day = {}
 
     for h in step_hours:
+        # An accumulated variable (tp24) needs a full window: at steps shorter
+        # than accum_hours there is no earlier step to subtract, and the raw
+        # field would only hold the precipitation since initialisation.
+        if accum_hours > 0 and h < accum_hours:
+            continue
         step_td = pd.to_timedelta(f"{h}h")
         vtime = date + step_td
         forecast_day = step_to_day_map.get(h, _step_to_forecast_day(h))

@@ -48,8 +48,8 @@ CHUNK_RANGES = [("FMA", "2026-02-02", "2026-03-16"), ("FMA", "2026-03-17", "2026
 STEPS_6H = list(range(6, 241, 6))
 STEPS_24H = list(range(24, 241, 24))
 ORO_RANGES = {"flat": [0, 40], "hilly": [40, 120], "complex": [120, 3000]}
-UPPER_QS = ["tw_quantile_score_q099", "tw_quantile_score_q0995", "tw_quantile_score_q0999"]
-LOWER_QS = ["tw_quantile_score_q001", "tw_quantile_score_q0005", "tw_quantile_score_q0001"]
+UPPER_QS = ["tw_quantile_score_q090", "tw_quantile_score_q095", "tw_quantile_score_q098"]
+LOWER_QS = ["tw_quantile_score_q010", "tw_quantile_score_q005", "tw_quantile_score_q002"]
 
 
 def scores(tail_qs):
