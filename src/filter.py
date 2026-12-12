@@ -31,6 +31,30 @@ NAMED_AREAS = {
 }
 
 
+def area_contains(outer, inner):
+    """True when NAMED_AREAS box `inner` lies inside box `outer` (names or [N, W, S, E])."""
+    box = lambda a: NAMED_AREAS.get(a) if isinstance(a, str) else a
+    o, i = box(outer), box(inner)
+    if o is None or i is None:
+        return False
+    return i[0] <= o[0] and i[1] >= o[1] and i[2] >= o[2] and i[3] <= o[3]
+
+
+def area_filter_needed(config):
+    """filter.area to apply at scoring time, or None.
+
+    Applied when the extraction was not limited to an area, or when filter.area is a
+    sub-box of extract_points.area (e.g. Europe scored on an NH-extratropics extraction).
+    """
+    area = ((config or {}).get('filter') or {}).get('area')
+    extracted = ((config or {}).get('extract_points') or {}).get('area')
+    if not area or area == extracted:
+        return None
+    if not extracted or area_contains(extracted, area):
+        return area
+    return None
+
+
 def apply_area_filter(data, area_name):
     """Keep rows whose station lat/lon fall inside a NAMED_AREAS box. Unknown names pass through."""
     if area_name not in NAMED_AREAS:
@@ -353,7 +377,10 @@ def run_step4(config, extraction_info, preprocess_settings, model_names):
     area_in_extraction = cfg_extract.get('area', None)
     
     area_name = cfg.get('area', None)
-    if area_name:
+    if area_name and area_in_extraction and area_filter_needed(config):
+        print(f"\n  Sub-area of the extraction ({area_in_extraction}): keeping {area_name} only")
+        data = apply_area_filter(data, area_name)
+    elif area_name:
         if area_in_extraction:
             print(f"\n  ⚡ Area filtering already applied during extraction: {area_in_extraction}")
             print(f"     Skipping redundant filter step (data already filtered)")
@@ -361,7 +388,7 @@ def run_step4(config, extraction_info, preprocess_settings, model_names):
             if area_name != area_in_extraction:
                 print(f"  ⚠️  WARNING: You configured area='{area_name}' in filter step,")
                 print(f"     but data was extracted with area='{area_in_extraction}'.")
-                print(f"     Cannot change area after extraction. Ignoring filter setting.")
+                print(f"     It is not inside the extraction area. Ignoring filter setting.")
         else:
             # No area filter during extraction, apply it now
             data = apply_area_filter(data, area_name)

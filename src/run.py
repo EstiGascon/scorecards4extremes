@@ -598,9 +598,10 @@ def main():
                         # Area (filter.area) and coastal filters — the deterministic path
                         # applies these in filter.run_step4, which this streaming
                         # ensemble path bypasses. filter.area only applies when the
-                        # extraction was not already limited to an area.
+                        # extraction was not limited to an area or when it is a sub-box
+                        # of the extraction area.
                         _fcfg = config.get('filter', {}) or {}
-                        if _fcfg.get('area') and not config['extract_points'].get('area'):
+                        if filter.area_filter_needed(config):
                             _df = filter.apply_area_filter(_df, _fcfg['area']).reset_index(drop=True)
                         if _fcfg.get('remove_coastal_stations', True) and 'lsm' in _df.columns:
                             _nb = len(_df)

@@ -6,21 +6,29 @@
 # combine_variables_post.sh, and the last one to finish draws the scorecards.
 # Configs come from scripts/make_ifs_vs_iekm_day3_DecNov2026.py --period <period>.
 #
-# Usage: scripts/launch_ifs_vs_iekm_day3.sh <period>     (e.g. AprMar2026)
+# Usage: scripts/launch_ifs_vs_iekm_day3.sh <period> [<variant>]   (e.g. AprMar2026)
+#   variant tp24conservative: only tp24 (MIR grid-box-average to 0.1 deg); the
+#   combined figures reuse the existing mn2t/mx2t/mx10ff results.
 set -u
-PERIOD=${1:?"usage: launch_ifs_vs_iekm_day3.sh <period>  (e.g. AprMar2026, DecNov2026)"}
+PERIOD=${1:?"usage: launch_ifs_vs_iekm_day3.sh <period> [<variant>]  (e.g. AprMar2026, DecNov2026)"}
+VARIANT=${2:-}
 cd "$(dirname "$0")/.." || exit 1
 TRACK="configs/_ifsvsiekm_day3_launch_jobids.txt"
-STEM="configs/_combine/ifsvsiekm_day3_${PERIOD}_nhextrop"
+STEM="configs/_combine/ifsvsiekm_day3_${PERIOD}_nhextrop${VARIANT:+_$VARIANT}"
+case "$VARIANT" in
+    "")               VARS="mx2t tp24 mx10ff"; VTAG="" ;;
+    tp24conservative) VARS="tp24";             VTAG="_gba01" ;;
+    *) echo "unknown variant $VARIANT"; exit 1 ;;
+esac
 SPECS="$PWD/$STEM.yaml $PWD/${STEM}_twMAE.yaml $PWD/${STEM}_ETS.yaml"
 # Deterministic extraction peaks at ~3 GB and <1 CPU (MARS-bound); the 12-CPU /
 # 128 GB header default of submit_job_quaver.sh is only needed for merge+score.
 CHUNK_RES="--cpus-per-task=2 --mem=16G"
 
-echo "# $(date -u +%FT%TZ) IFS oper vs iekm, day 3, NH extratropics, period $PERIOD" >> "$TRACK"
+echo "# $(date -u +%FT%TZ) IFS oper vs iekm, day 3, NH extratropics, period $PERIOD${VARIANT:+, variant $VARIANT}" >> "$TRACK"
 
-for var in mx2t tp24 mx10ff; do
-    name="config_${var}_method3_quaverextract_p99obsclim_ifsvsiekm_day3_${PERIOD}_nhextrop"
+for var in $VARS; do
+    name="config_${var}_method3_quaverextract_p99obsclim${VTAG}_ifsvsiekm_day3_${PERIOD}_nhextrop"
     cdir="configs/_chunks/${name}"
     N=$(ls "$cdir"/${name}_chunk*.yaml | wc -l)
     : > "$cdir/job_ids.txt"
@@ -38,6 +46,8 @@ for var in mx2t tp24 mx10ff; do
           scripts/watch_and_score.sh "configs/deterministic/${name}.yaml" "$N")
     echo "WATCHER $wid $name" | tee -a "$TRACK"
 done
+
+[ -n "$VARIANT" ] && exit 0
 
 # mn2t is scored on the mx2t extraction (same raw 6-hourly 2t; daily min vs max
 # is only taken at scoring time), so it is never retrieved separately.

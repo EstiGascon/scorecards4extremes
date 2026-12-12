@@ -16,10 +16,29 @@ climatology. Orography split flat | hilly | complex, seasons pooled.
 Also writes the specs for scripts/plot_combined_variables.py: the ETS / PSS /
 twMAE scorecard and the single-score twMAE and ETS grids.
 
+Variants (--variant, sensitivity tests on top of a period):
+  tp24conservative : tp24 only; both models retrieved through MIR conservative
+               remapping (interpolation=grid-box-average) to a regular 0.1 deg
+               grid, then the 0.1 deg box containing each station (nearest).
+               Station set, orography classes and coastal mask are unchanged
+               (sdfor/lsm come from the common IFS static fields). All chunks
+               are retrieved anew (no links). The combined figures use the
+               original mn2t/mx2t/mx10ff results and this tp24, and go to
+               results/ifsvsiekm_day3_<period>_nhextrop_combined_tp24conservative.
+
+Sub-regions (--subregion, scoring only, no retrieval):
+  europe     : same configs, scored on the existing NH-extratropics extraction
+               (extract_points unchanged) with filter.area: europe [68N, 15W, 27N, 50E].
+               Config names, results and combined figures carry _europe instead of
+               _nhextrop. Combine with --variant for the tp24conservative Europe figures.
+               Launch with scripts/score_ifs_vs_iekm_day3_subregion.sh.
+
 Writes configs/deterministic/config_<tag>.yaml, chunk configs under
 configs/_chunks/ and configs/_combine/ifsvsiekm_day3_<period>_nhextrop*.yaml.
 Usage: python scripts/make_ifs_vs_iekm_day3_DecNov2026.py --period AprMar2026
-Launch with scripts/launch_ifs_vs_iekm_day3.sh <period>.
+       python scripts/make_ifs_vs_iekm_day3_DecNov2026.py --period AprMar2026 --variant tp24conservative
+       python scripts/make_ifs_vs_iekm_day3_DecNov2026.py --period AprMar2026 --subregion europe [--variant tp24conservative]
+Launch with scripts/launch_ifs_vs_iekm_day3.sh <period> [<variant>].
 """
 import argparse
 import copy
@@ -43,9 +62,18 @@ PERIODS = {
                        valid="Apr 2025 – Mar 2026", n_new=8, new_end=dt.date(2025, 11, 27),
                        reuse=("DecNov2026", [0, 1, 2, 3])),
 }
+VARIANTS = {
+    "tp24conservative": dict(vars=["tp24"], tag="gba01", n_chunks=12,
+                             quaver={"grid": "0.1/0.1", "interpolation": "grid-box-average"},
+                             note="MIR conservative (grid-box-average) to 0.1 deg, then nearest 0.1 deg box"),
+}
 PERIOD_LABEL = None   # set in main()
+VARIANT = None        # set in main()
 START = END = None
-REGION, AREA = "nhextrop", "nh_extratropics"
+REGION, AREA = "nhextrop", "nh_extratropics"   # extraction domain
+SUBREGIONS = {"europe": dict(filter_area="europe", title="Europe")}
+SUBREGION = None      # set in main(); None = score the whole extraction domain
+REGION_TITLE = "NH Extratropics"
 
 MODEL1 = {"name": "ifs_oper", "class_": "od", "expver": "0001",
           "aux": {"lsm_path": "/ec/vol/destine/continuous_evaluation/lsm_tco1279.grib",
@@ -103,13 +131,20 @@ def chunk_ranges(period):
     return out
 
 
-def tag(var, period=None):
-    return f"{var}_method3_quaverextract_{VARS[var]['thr']}_ifsvsiekm_day3_{period or PERIOD_LABEL}_{REGION}"
+def tag(var, period=None, variant="current", region=None):
+    """Config/results name; region=REGION gives the extraction name (always the
+    extraction domain), the default gives the scored region (SUBREGION if set)."""
+    variant = VARIANT if variant == "current" else variant
+    vt = f"_{VARIANTS[variant]['tag']}" if variant and var in VARIANTS[variant]["vars"] else ""
+    region = region or SUBREGION or REGION
+    return f"{var}_method3_quaverextract_{VARS[var]['thr']}{vt}_ifsvsiekm_day3_{period or PERIOD_LABEL}_{region}"
 
 
 def model_block(m, factor):
-    return {"name": m["name"], "source": "quaver", "unit_conversion_factor": factor,
-            "quaver": {"class": m["class_"], "expver": m["expver"], "stream": "oper", "type": "fc"}}
+    q = {"class": m["class_"], "expver": m["expver"], "stream": "oper", "type": "fc"}
+    if VARIANT:
+        q.update(VARIANTS[VARIANT]["quaver"])
+    return {"name": m["name"], "source": "quaver", "unit_conversion_factor": factor, "quaver": q}
 
 
 def base_config(var):
@@ -126,11 +161,12 @@ def base_config(var):
         "preprocess": {"wind_speed_from_components": False, "lapse_rate_correction": v["lapse"],
                        "lapse_rate": -0.0065,
                        "precipitation_accumulation_hours": 24 if var == "tp24" else None},
-        "extract_points": {"output_path": f"./extracted_points/{tag(var)}",
+        "extract_points": {"output_path": f"./extracted_points/{tag(var, region=REGION)}",
                            "save_format": "pandas", "area": AREA, "interpolation_method": "nearest"},
         "auxiliary_fields": {"model1": dict(MODEL1["aux"]), "model2": dict(MODEL2["aux"]),
                              "sdfor_path": SDFOR},
         "filter": {"lead_times": None, "season": None,
+                   **({"area": SUBREGIONS[SUBREGION]["filter_area"]} if SUBREGION else {}),
                    "orography_type": OROG_TYPES, "orography_ranges": OROG_RANGES,
                    "remove_coastal_stations": v["remove_coastal"], "coastal_lsm_threshold": 0.9,
                    **v["extra_filter"]},
@@ -150,12 +186,13 @@ def base_config(var):
 
 HEADER = """\
 # ============================================================================
-# DETERMINISTIC (quaver_extract) -- {var} {thr}, IFS oper vs iekm, NH extratropics
+# DETERMINISTIC (quaver_extract) -- {var} {thr}, IFS oper vs iekm, {region}
 # model1 = IFS-single operational (class od, 0001, tco1279) -- reference
 # model2 = iekm, DestinE 49r1 RD experiment (tco2559) -- evaluated
 # Day 3 only (steps 54-72 h, 6-hourly). Inits {start}..{end} -> valid {valid}.
 # Seasons pooled; orography flat | hilly | complex.
 # Threshold: per-station {pct} from local obs climatology ({event}). Coastal stations {coastal}.
+# Interpolation to stations: {interp}.{subregion}
 # Feeds the 4-variable ETS/PSS/twMAE scorecard (scripts/plot_combined_variables.py).
 # Generated by scripts/make_ifs_vs_iekm_day3_DecNov2026.py -- edit that, not this file.
 # ============================================================================
@@ -168,27 +205,43 @@ def write_yaml(path, cfg, header=""):
 
 
 def main():
-    global PERIOD_LABEL, START, END
+    global PERIOD_LABEL, START, END, VARIANT, SUBREGION, REGION_TITLE
     ap = argparse.ArgumentParser()
     ap.add_argument("--period", choices=sorted(PERIODS), default="DecNov2026")
-    PERIOD_LABEL = ap.parse_args().period
+    ap.add_argument("--variant", choices=sorted(VARIANTS), default=None)
+    ap.add_argument("--subregion", choices=sorted(SUBREGIONS), default=None,
+                    help="score a sub-region of the existing extraction (no chunks written)")
+    args = ap.parse_args()
+    PERIOD_LABEL, VARIANT, SUBREGION = args.period, args.variant, args.subregion
+    if SUBREGION:
+        REGION_TITLE = SUBREGIONS[SUBREGION]["title"]
     P = PERIODS[PERIOD_LABEL]
     START, END = P["start"], P["end"]
     DET.mkdir(parents=True, exist_ok=True)
     COMBINE.mkdir(parents=True, exist_ok=True)
-    ranges = chunk_ranges(PERIOD_LABEL)
+    if VARIANT:   # all chunks retrieved anew: the linked chunks of other periods use the default interpolation
+        ranges = [(lo, hi, None) for lo, hi in _split(START, END, VARIANTS[VARIANT]["n_chunks"])]
+    else:
+        ranges = chunk_ranges(PERIOD_LABEL)
     spec_vars = []
     for var, v in VARS.items():
-        cfg = base_config(var)
         name = f"config_{tag(var)}"
+        spec_vars.append({"config": f"configs/deterministic/{name}.yaml", "label": v["label"]})
+        if VARIANT and var not in VARIANTS[VARIANT]["vars"]:
+            continue   # the combined figures reuse the existing results of this variable
+        cfg = base_config(var)
         hdr = HEADER.format(var=var, thr=v["thr"], start=START, end=END, valid=P["valid"],
                             pct=f"p{v['percentile']}",
-                            event=v["event_type"], coastal="kept" if not v["remove_coastal"] else "removed")
+                            event=v["event_type"], coastal="kept" if not v["remove_coastal"] else "removed",
+                            interp=VARIANTS[VARIANT]["note"] if VARIANT
+                            else "native model grid, nearest grid point",
+                            region=REGION_TITLE if SUBREGION else "NH extratropics",
+                            subregion=(f"\n# Scored on the {REGION} extraction ({tag(var, region=REGION)}),"
+                                       f"\n# restricted with filter.area: {SUBREGIONS[SUBREGION]['filter_area']}; nothing is retrieved."
+                                       if SUBREGION else ""))
         write_yaml(DET / f"{name}.yaml", cfg, hdr)
-
-        spec_vars.append({"config": f"configs/deterministic/{name}.yaml", "label": v["label"]})
         print(name)
-        if var == "mn2t":   # scored on the mx2t extraction (scripts/score_from_shared_extraction.sh)
+        if var == "mn2t" or SUBREGION:   # mn2t: scored on the mx2t extraction (scripts/score_from_shared_extraction.sh)
             continue
         cdir = CHUNKS / name
         cdir.mkdir(parents=True, exist_ok=True)
@@ -206,16 +259,18 @@ def main():
 
     row_order = ["mn2t", "mx2t", "tp24", "mx10ff"]   # min then max temperature, next to each other
     spec_vars.sort(key=lambda v: row_order.index(v["config"].split("config_")[1].split("_")[0]))
+    vsuf = f"_{VARIANT}" if VARIANT else ""
     base = {
-        "title": f"iekm (DestinE 49r1) vs IFS oper — Day 3 — NH Extratropics — valid {P['valid']}",
+        "title": f"iekm (DestinE 49r1) vs IFS oper — Day 3 — {REGION_TITLE} — valid {P['valid']}"
+                 + (f" — tp24: {VARIANTS[VARIANT]['note']}" if VARIANT else ""),
         "forecast_day": 3,
-        "output_dir": f"results/ifsvsiekm_day3_{PERIOD_LABEL}_{REGION}_combined",
+        "output_dir": f"results/ifsvsiekm_day3_{PERIOD_LABEL}_{SUBREGION or REGION}_combined{vsuf}",
         "variables": spec_vars,
     }
-    stem = f"ifsvsiekm_day3_{PERIOD_LABEL}_{REGION}"
+    stem = f"ifsvsiekm_day3_{PERIOD_LABEL}_{SUBREGION or REGION}{vsuf}"
     for suffix, scores, lim in [("", ["ETS", "PSS", "twMAE"], 30), ("_twMAE", ["twMAE"], 30), ("_ETS", ["ETS"], 10)]:
         write_yaml(COMBINE / f"{stem}{suffix}.yaml", {**base, "scores": scores, "color_limit": lim})
-    for i, (lo, hi, reused) in enumerate(ranges):
+    for i, (lo, hi, reused) in enumerate([] if SUBREGION else ranges):
         print(f"chunk{i}: {lo}..{hi}" + (f"  (linked: {reused[0]} chunk{reused[1]})" if reused else ""))
 
 
