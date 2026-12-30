@@ -1,21 +1,27 @@
 #!/usr/bin/env python
-"""Summary figures of the LAM vs Global DT scorecards (source: harp_sqlite).
+"""Summary figures of the chain IFS -> Global DT -> LAM (source: harp_sqlite).
 
-Collects the scores_by_leadtime CSVs of all configs made by make_lam_vs_gdt_longrun.py
-and make_lam_heatwave_summer26.py into four figures:
+Collects the scores_by_leadtime CSVs of the configs made by make_gdt_vs_ifs_lamset.py
+(Global DT vs IFS), make_lam_vs_gdt_longrun.py and make_lam_heatwave_summer26.py (LAM vs
+Global DT) into four figures:
 
-  lam_summary_202507.png, lam_summary_202411.png, lam_summary_heatwaveSummer26.png
-      one per experiment; panels ETS and twMAE; rows = variable and threshold;
-      columns = LAM x terrain x forecast day. Colour = relative difference LAM vs
-      Global DT in % (blue = LAM better, as in the other scorecards), number = LAM
-      minus Global DT in score units, box = significant (paired date-block bootstrap).
+  lam_summary_202507.png, lam_summary_202411.png
+      panels ETS and twMAE; rows = variable and threshold; column blocks = Global DT vs
+      IFS, then each LAM vs Global DT, by terrain and forecast day.
+  lam_summary_heatwaveSummer26.png
+      the same, with Global DT vs IFS and LAM vs Global DT in alternate rows, because each
+      LAM has its own events and therefore its own Global DT vs IFS comparison.
   lam_summary_bias.png
-      mean error of the daily values of the Global DT and each LAM, forecast days 1-2 averaged.
+      mean error of the daily values of IFS, Global DT and LAM, forecast days 1-2 averaged.
+
+Numbers and colours are the percentage differences of the other scorecards (formulas and
+colour limits of src/plot.py): ETS (new - ref) / (1 - ref), positive = better; twMAE
+(new - ref) / ref, negative = better. Blue = better, box = significant (paired date-block
+bootstrap). Comparisons without results are marked n/a.
 
 Usage: python scripts/plot_lam_summary.py [--out results/lam_vs_gdt_summary]
 """
 import argparse
-import glob
 import sys
 from pathlib import Path
 
@@ -28,154 +34,161 @@ from matplotlib.patches import Rectangle
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
-from plot_combined_variables import CMAP  # noqa: E402  scorecard palette, blue = better
+from plot_combined_variables import CMAP, _better_sign, _pct_diff, plot  # noqa: E402  scorecard palette and formulas
 
 TERRAIN = ["flat", "hilly", "complex"]
 DAYS = [1, 2]
 MODELS = {"HAR": "HARMONIE-AROME", "ARO": "AROME", "ALA": "ALARO"}
 MIN_EVENTS = 50
-# experiment -> (title, model suffix, results suffix, [(config label, row label)])
+SCORES = {"ETS": "ETS (event detection; positive = better)",
+          "twMAE": "twMAE (threshold-weighted mean absolute error; negative = better)"}
+# experiment -> (title, [(config label, row label)])
 EXPERIMENTS = {
-    "202507": ("July 2025 long run", "_v5", "202507_longrun", [
+    "202507": ("July 2025 long run", [
         ("mx2t_p99obsclim", "Max T ≥ p99 (6-hourly)"), ("mx2t_fixed30", "Max T ≥ 30 °C (6-hourly)"),
         ("mx2t_hourly_fixed30", "Max T ≥ 30 °C (hourly)"), ("mn2t_p1obsclim", "Min T ≤ p1 (6-hourly)"),
         ("mn2t_hourly_fixed20", "Min T ≥ 20 °C (hourly)"), ("mx10ff_p99obsclim", "Max wind ≥ p99 (6-hourly)"),
         ("mx10ff_hourly_fixed12", "Max wind ≥ 12 m/s (hourly)"), ("tp24_p99obsclim", "Rain 24 h ≥ p99"),
         ("tp24_fixed30", "Rain 24 h ≥ 30 mm")]),
-    "202411": ("November 2024 long run", "_v5", "202411_longrun", [
+    "202411": ("November 2024 long run", [
         ("mx2t_p99obsclim", "Max T ≥ p99 (6-hourly)"), ("mn2t_p1obsclim", "Min T ≤ p1 (6-hourly)"),
         ("mn2t_hourly_fixedm5", "Min T < −5 °C (hourly)"), ("mx10ff_p99obsclim", "Max wind ≥ p99 (6-hourly)"),
         ("mx10ff_hourly_fixed12", "Max wind ≥ 12 m/s (hourly)"), ("tp24_p99obsclim", "Rain 24 h ≥ p99"),
         ("tp24_fixed30", "Rain 24 h ≥ 30 mm")]),
-    "heatwaveSummer26": ("Heatwave forecasts, summer 2026 (each LAM has its own events)", "", "heatwaveSummer26", [
+    "heatwaveSummer26": ("Heatwave forecasts, summer 2026 (each LAM has its own events)", [
         ("mx2t_hourly_fixed30", "Max T ≥ 30 °C (hourly)"), ("mn2t_hourly_fixed20", "Min T ≥ 20 °C (hourly)")]),
 }
-BIAS_ROWS = {  # config label per experiment -> (row label, unit, colour limit)
-    "202507": [("mx2t_hourly_fixed30", "Max T", "°C", 3), ("mn2t_hourly_fixed20", "Min T", "°C", 3),
-               ("mx10ff_hourly_fixed12", "Max wind", "m/s", 3), ("tp24_fixed30", "Rain 24 h", "mm", 3)],
-    "202411": [("mx2t_p99obsclim", "Max T (6-hourly)", "°C", 3), ("mn2t_hourly_fixedm5", "Min T", "°C", 3),
-               ("mx10ff_hourly_fixed12", "Max wind", "m/s", 3), ("tp24_fixed30", "Rain 24 h", "mm", 3)],
-    "heatwaveSummer26": [("mx2t_hourly_fixed30", "Max T", "°C", 3), ("mn2t_hourly_fixed20", "Min T", "°C", 3)],
+BIAS_LIMIT = 3
+BIAS_ROWS = {  # config label per experiment -> row label
+    "202507": [("mx2t_hourly_fixed30", "Max T (°C)"), ("mn2t_hourly_fixed20", "Min T (°C)"),
+               ("mx10ff_hourly_fixed12", "Max wind (m/s)"), ("tp24_fixed30", "Rain 24 h (mm)")],
+    "202411": [("mx2t_p99obsclim", "Max T (6-hourly) (°C)"), ("mn2t_hourly_fixedm5", "Min T (°C)"),
+               ("mx10ff_hourly_fixed12", "Max wind (m/s)"), ("tp24_fixed30", "Rain 24 h (mm)")],
+    "heatwaveSummer26": [("mx2t_hourly_fixed30", "Max T (°C)"), ("mn2t_hourly_fixed20", "Min T (°C)")],
 }
 
 
-def load(exp):
-    """Long table: config, model, terrain, day and all score columns."""
-    _, msuf, rsuf, rows = EXPERIMENTS[exp]
-    labels = {c for c, _ in rows} | {r[0] for r in BIAS_ROWS[exp]}
-    out = []
-    for cfg in labels:
-        for m in MODELS:
-            for t in TERRAIN:
-                f = glob.glob(str(REPO / "results" / f"{cfg}_{m}{msuf}_vs_gdt_{rsuf}" / f"scores_by_leadtime_*_{t}.csv"))
-                if len(f) != 1:
-                    print(f"  missing: {cfg} {m} {t}")
-                    continue
-                out.append(pd.read_csv(f[0]).assign(config=cfg, model=m, terrain=t))
-    return pd.concat(out, ignore_index=True)
+def result_dir(exp, cfg, step, model):
+    """Results of one comparison; step 'gdt' = Global DT vs IFS, 'lam' = LAM vs Global DT."""
+    if exp == "heatwaveSummer26":
+        name = f"{cfg}_GDT_vs_ifs_{exp}_{model}" if step == "gdt" else f"{cfg}_{model}_vs_gdt_{exp}"
+    else:
+        name = f"{cfg}_GDT_vs_ifs_{exp}_longrun" if step == "gdt" else f"{cfg}_{model}_v5_vs_gdt_{exp}_longrun"
+    return REPO / "results" / name
 
 
-CELL_H, HEAD_H, LEFT, WIDTH = 0.42, 1.25, 2.6, 10.4      # inches
+def load(exp, cfg, step, model, terrain):
+    """Scores by forecast day of one comparison and terrain, or None."""
+    f = list(result_dir(exp, cfg, step, model).glob(f"scores_by_leadtime_*_{terrain}.csv"))
+    if len(f) > 1:
+        raise ValueError(f"more than one result: {f}")
+    return pd.read_csv(f[0]).set_index("forecast_day") if f else None
 
 
-def layout(row_counts, top=0.55, bottom=0.55):
-    """Figure with one axes per panel, rows of equal height in every panel; returns (fig, axes, colour bar axes)."""
+CELL_W, CELL_H, HEAD_H, LEFT = 0.58, 0.42, 1.25, 3.0      # inches
+
+
+def layout(row_counts, n_cols, top=0.55, bottom=0.75):
+    """Figure with one axes and one colour bar axes per panel; cells have the same size everywhere."""
+    width = n_cols * CELL_W
     h = top + bottom + sum(HEAD_H + n * CELL_H for n in row_counts)
-    w = LEFT + WIDTH + 1.3
+    w = LEFT + width + 1.4
     fig = plt.figure(figsize=(w, h))
-    axes, y = [], h - top
+    axes, bars, y = [], [], h - top
     for n in row_counts:
         y -= HEAD_H + n * CELL_H
-        axes.append(fig.add_axes([LEFT / w, y / h, WIDTH / w, n * CELL_H / h]))
-    bar = min(3.2, h - 1.6)
-    cax = fig.add_axes([(LEFT + WIDTH + 0.25) / w, (h - bar) / 2 / h, 0.16 / w, bar / h])
-    return fig, axes, cax
+        axes.append(fig.add_axes([LEFT / w, y / h, width / w, n * CELL_H / h]))
+        bars.append(fig.add_axes([(LEFT + width + 0.25) / w, y / h, 0.16 / w, n * CELL_H / h]))
+    return fig, axes, bars
 
 
-def panel_title(ax, text):
-    ax.annotate(text, (0, 1), xytext=(0, 62), xycoords="axes fraction", textcoords="offset points",
-                fontsize=11, fontweight="bold", ha="left", va="bottom")
-
-
-def header(ax, groups, sub, subsub):
-    """Column headers: groups (models) over sub (terrain) over subsub (days or models)."""
+def finish_axes(ax, labels, groups, subsub, title):
+    """Row labels, column headers (groups over terrain over subsub) and panel title."""
     def put(x, dy, text, **kw):
         ax.annotate(text, (x, -0.5), xytext=(0, dy), textcoords="offset points", ha="center", va="bottom", **kw)
-    n2 = len(sub) * len(subsub)
+    k = len(subsub)
+    n2 = len(TERRAIN) * k
     for g, name in enumerate(groups):
         x0 = g * n2
         put(x0 + n2 / 2 - 0.5, 36, name, fontsize=10, fontweight="bold")
-        for k, sname in enumerate(sub):
-            put(x0 + k * len(subsub) + len(subsub) / 2 - 0.5, 19, sname, fontsize=8.5)
+        for t, tname in enumerate(TERRAIN):
+            put(x0 + t * k + k / 2 - 0.5, 19, tname, fontsize=8.5)
             for q, d in enumerate(subsub):
-                put(x0 + k * len(subsub) + q, 4, d, fontsize=7.5, color="0.35")
+                put(x0 + t * k + q, 4, d, fontsize=7.5, color="0.35")
+            if t:
+                ax.axvline(x0 + t * k - 0.5, color="white", lw=2.2)
         if g:
-            ax.axvline(x0 - 0.5, color="white", lw=5)
-    for k in range(1, len(groups) * len(sub)):
-        if k % len(sub):
-            ax.axvline(k * len(subsub) - 0.5, color="white", lw=2.2)
-
-
-def panel(ax, data, rows, score, limit):
-    """One scorecard panel; returns the image for the colour bar."""
-    higher_better = score == "ETS"
-    cols = [(m, t, d) for m in MODELS for t in TERRAIN for d in DAYS]
-    C = np.full((len(rows), len(cols)), np.nan)
-    ax.set_xlim(-0.5, len(cols) - 0.5)
-    ax.set_ylim(len(rows) - 0.5, -0.5)
-    cells = data.set_index(["config", "model", "terrain", "forecast_day"])
-    for i, (cfg, _) in enumerate(rows):
-        for j, key in enumerate(cols):
-            if (cfg, *key) not in cells.index:
-                ax.text(j, i, "n/a", ha="center", va="center", fontsize=7, color="0.5")
-                continue
-            r = cells.loc[(cfg, *key)]
-            a, b = r[f"{score}_fc1"], r[f"{score}_fc2"]
-            if not (np.isfinite(a) and np.isfinite(b)) or a == 0:
-                ax.text(j, i, "–", ha="center", va="center", fontsize=9, color="0.5")
-                continue
-            C[i, j] = 100 * (b - a) / abs(a) * (1 if higher_better else -1)
-    im = ax.imshow(np.clip(C, -limit, limit), cmap=CMAP, vmin=-limit, vmax=limit, aspect="auto", interpolation="nearest")
-    for i, (cfg, _) in enumerate(rows):
-        for j, key in enumerate(cols):
-            if not np.isfinite(C[i, j]):
-                continue
-            r = cells.loc[(cfg, *key)]
-            few = r["n_exceedances"] < MIN_EVENTS
-            dark = abs(C[i, j]) > 0.6 * limit
-            d = r[f"{score}_fc2"] - r[f"{score}_fc1"]
-            txt = f"{d:+.3f}" if 0 < abs(d) < 0.005 else f"{d:+.2f}"   # small scores keep a digit
-            ax.text(j, i, txt, ha="center", va="center", fontsize=6.5 if len(txt) > 5 else 7.5,
-                    color=("0.82" if dark else "0.45") if few else "white" if dark else "0.1",
-                    style="italic" if few else "normal")
-            if bool(r[f"{score}_is_significant"]):
-                ax.add_patch(Rectangle((j - 0.44, i - 0.42), 0.88, 0.84, fill=False, ec="black", lw=1.4))
-    ax.set_yticks(range(len(rows)), [lab for _, lab in rows], fontsize=9.5)
+            ax.axvline(x0 - 0.5, color="white", lw=7)
+    ax.set_yticks(range(len(labels)), labels, fontsize=9.5)
     ax.set_xticks([])
-    ax.set_yticks(np.arange(-0.5, len(rows)), minor=True)
+    ax.set_yticks(np.arange(-0.5, len(labels)), minor=True)
     ax.grid(which="minor", axis="y", color="white", lw=1.5)
     ax.tick_params(length=0, which="both")
     for s in ax.spines.values():
         s.set_visible(False)
-    header(ax, list(MODELS.values()), TERRAIN, [f"D{d}" for d in DAYS])
+    ax.annotate(title, (0, 1), xytext=(0, 62), xycoords="axes fraction", textcoords="offset points",
+                fontsize=11, fontweight="bold", ha="left", va="bottom")
+
+
+def panel(ax, exp, rows, blocks, score, limit):
+    """Cells of one scorecard. rows: (config, step or None); blocks: (step or None, model)."""
+    k = len(DAYS)
+    C = np.full((len(rows), len(blocks) * len(TERRAIN) * k), np.nan)
+    notes = []
+    for i, (cfg, rstep) in enumerate(rows):
+        for b, (bstep, model) in enumerate(blocks):
+            for t, terrain in enumerate(TERRAIN):
+                d = load(exp, cfg, rstep or bstep, model, terrain)
+                for q, day in enumerate(DAYS):
+                    j = (b * len(TERRAIN) + t) * k + q
+                    r = d.loc[day] if d is not None and day in d.index else None
+                    v = np.nan if r is None else _pct_diff(score, r[f"{score}_fc1"], r[f"{score}_fc2"])
+                    if not np.isfinite(v):
+                        notes.append((j, i, "n/a" if r is None else "–", dict(fontsize=7, color="0.5")))
+                        continue
+                    C[i, j] = v * _better_sign(score)
+                    few = r["n_exceedances"] < MIN_EVENTS
+                    dark = abs(C[i, j]) > 0.6 * limit
+                    txt = f"{v:+.1f}" if abs(v) < 99.95 else f"{v:+.0f}"
+                    notes.append((j, i, txt, dict(
+                        fontsize=7.5, style="italic" if few else "normal",
+                        color=("0.82" if dark else "0.45") if few else "white" if dark else "0.1")))
+                    if bool(r[f"{score}_is_significant"]):
+                        ax.add_patch(Rectangle((j - 0.44, i - 0.42), 0.88, 0.84, fill=False, ec="black", lw=1.4))
+    im = ax.imshow(np.clip(C, -limit, limit), cmap=CMAP, vmin=-limit, vmax=limit, aspect="auto", interpolation="nearest")
+    for j, i, txt, kw in notes:
+        ax.text(j, i, txt, ha="center", va="center", **kw)
     return im
 
 
-def scorecard(exp, out, limit=40):
-    title, _, _, rows = EXPERIMENTS[exp]
-    data = load(exp)
-    n = len(rows)
-    fig, axes, cax = layout([n, n])
-    for ax, score, name in zip(axes, ("ETS", "twMAE"), ("ETS (event detection; higher is better)",
-                                                         "twMAE (threshold-weighted mean absolute error; lower is better)")):
-        im = panel(ax, data, rows, score, limit)
-        panel_title(ax, name)
-    cb = fig.colorbar(im, cax=cax, extend="both")
-    cb.set_label("LAM vs Global DT (%)\nred: LAM worse   blue: LAM better", fontsize=9)
-    fig.suptitle(f"LAM vs Global DT (reference) — {title}", fontsize=13, fontweight="bold", x=0.02, ha="left", y=0.995, va="top")
-    fig.text(0.02, 0.005, f"Number: LAM minus Global DT in score units. Box: difference significant at 95 % (paired date-block bootstrap).\n"
-             f"Grey italic: fewer than {MIN_EVENTS} observed events. D1, D2: forecast days 1 and 2. Station observations, WOW stations excluded.",
-             fontsize=8, color="0.25", va="bottom")
+def scorecard(exp, out):
+    title, configs = EXPERIMENTS[exp]
+    if exp == "heatwaveSummer26":
+        rows = [(c, s) for c, _ in configs for s in ("gdt", "lam")]
+        labels = [f"{lab}\n{s}" for _, lab in configs for s in ("Global DT vs IFS", "LAM vs Global DT")]
+        blocks, groups = [(None, m) for m in MODELS], [f"{n} events" for n in MODELS.values()]
+    else:
+        rows, labels = [(c, None) for c, _ in configs], [lab for _, lab in configs]
+        blocks = [("gdt", None)] + [("lam", m) for m in MODELS]
+        groups = ["Global DT vs IFS"] + [f"{n} vs Global DT" for n in MODELS.values()]
+    fig, axes, bars = layout([len(rows)] * len(SCORES), len(blocks) * len(TERRAIN) * len(DAYS))
+    for ax, cax, (score, name) in zip(axes, bars, SCORES.items()):
+        limit = plot._get_color_limit(score)
+        im = panel(ax, exp, rows, blocks, score, limit)
+        finish_axes(ax, labels, groups, [f"D{d}" for d in DAYS], name)
+        sign = _better_sign(score)
+        ticks = np.linspace(-limit, limit, 5)
+        cb = fig.colorbar(im, cax=cax, extend="both", ticks=ticks)
+        cb.ax.set_yticklabels([f"{sign * x:+.0f}" if x else "0" for x in ticks])
+        cb.set_label("Difference (%)\nblue: better than reference", fontsize=8.5)
+    fig.suptitle(f"IFS → Global DT → LAM — {title}", fontsize=13, fontweight="bold", x=0.02, ha="left", y=0.995, va="top")
+    fig.text(0.02, 0.005,
+             "Number: percentage difference from the reference, the second model named. ETS: (new − ref) / (1 − ref); twMAE: (new − ref) / ref. "
+             "Box: significant at 95 % (paired date-block bootstrap).\n"
+             f"Grey italic: fewer than {MIN_EVENTS} observed events. D1, D2: forecast days 1 and 2. Global DT vs IFS uses the "
+             "station-days of the LAM comparison"
+             + (" (AROME events: without 22 June 2026, not in the IFS table)" if exp == "heatwaveSummer26" else "")
+             + ". WOW stations excluded.", fontsize=8, color="0.25", va="bottom")
     f = out / f"lam_summary_{exp}.png"
     fig.savefig(f, dpi=170, facecolor="white")
     plt.close(fig)
@@ -183,42 +196,34 @@ def scorecard(exp, out, limit=40):
 
 
 def bias(out):
-    exps = list(EXPERIMENTS)
-    heights = [len(BIAS_ROWS[e]) for e in exps]
-    fig, axes, cax = layout(heights)
-    cols = [(m, t, s) for m in MODELS for t in TERRAIN for s in ("fc1", "fc2")]
-    for ax, exp in zip(axes, exps):
-        data = load(exp).groupby(["config", "model", "terrain"])[["bias_fc1", "bias_fc2"]].mean()
-        rows = BIAS_ROWS[exp]
-        C = np.full((len(rows), len(cols)), np.nan)
-        V = C.copy()
-        for i, (cfg, _, _, lim) in enumerate(rows):
-            for j, (m, t, s) in enumerate(cols):
-                if (cfg, m, t) in data.index:
-                    V[i, j] = data.loc[(cfg, m, t), f"bias_{s}"]
-                    C[i, j] = V[i, j] / lim
-        im = ax.imshow(np.clip(C, -1, 1), cmap="RdBu_r", vmin=-1, vmax=1, aspect="auto", interpolation="nearest")
-        for i in range(len(rows)):
-            for j in range(len(cols)):
-                if np.isfinite(V[i, j]):
-                    ax.text(j, i, f"{V[i, j]:+.1f}", ha="center", va="center", fontsize=8,
-                            color="white" if abs(C[i, j]) > 0.6 else "0.1")
-        ax.set_yticks(range(len(rows)), [f"{lab} ({u})" for _, lab, u, _ in rows], fontsize=9.5)
-        ax.set_xticks([])
-        ax.set_yticks(np.arange(-0.5, len(rows)), minor=True)
-        ax.grid(which="minor", axis="y", color="white", lw=1.5)
-        ax.tick_params(length=0, which="both")
-        for s in ax.spines.values():
-            s.set_visible(False)
-        header(ax, list(MODELS.values()), TERRAIN, ["GDT", "LAM"])
-        panel_title(ax, EXPERIMENTS[exp][0])
-    cb = fig.colorbar(im, cax=cax, extend="both", ticks=[-1, 0, 1])
-    cb.ax.set_yticklabels(["−3", "0", "+3"])
-    cb.set_label("Mean error (°C, m/s or mm)\nblue: forecast too low   red: too high", fontsize=9)
+    who = ("IFS", "GDT", "LAM")
+    fig, axes, bars = layout([len(r) for r in BIAS_ROWS.values()], len(MODELS) * len(TERRAIN) * len(who))
+    for ax, cax, (exp, rows) in zip(axes, bars, BIAS_ROWS.items()):
+        V = np.full((len(rows), len(MODELS) * len(TERRAIN) * len(who)), np.nan)
+        for i, (cfg, _) in enumerate(rows):
+            for b, m in enumerate(MODELS):
+                for t, terrain in enumerate(TERRAIN):
+                    j = (b * len(TERRAIN) + t) * len(who)
+                    g, d = load(exp, cfg, "gdt", m, terrain), load(exp, cfg, "lam", m, terrain)
+                    if g is not None:
+                        V[i, j] = g["bias_fc1"].mean()
+                    if d is not None:
+                        V[i, j + 1], V[i, j + 2] = d["bias_fc1"].mean(), d["bias_fc2"].mean()
+        im = ax.imshow(np.clip(V, -BIAS_LIMIT, BIAS_LIMIT), cmap="RdBu_r", vmin=-BIAS_LIMIT, vmax=BIAS_LIMIT,
+                       aspect="auto", interpolation="nearest")
+        for (i, j), v in np.ndenumerate(V):
+            ok = np.isfinite(v)
+            ax.text(j, i, f"{v:+.1f}" if ok else "n/a", ha="center", va="center", fontsize=8 if ok else 7,
+                    color="0.5" if not ok else "white" if abs(v) > 0.6 * BIAS_LIMIT else "0.1")
+        finish_axes(ax, [lab for _, lab in rows], list(MODELS.values()), who, EXPERIMENTS[exp][0])
+        cb = fig.colorbar(im, cax=cax, extend="both", ticks=[-BIAS_LIMIT, 0, BIAS_LIMIT])
+        cb.set_label("Mean error\nred: too high", fontsize=8.5)
     fig.suptitle("Mean error of the daily values (forecast minus observation), forecast days 1–2 averaged",
                  fontsize=13, fontweight="bold", x=0.02, ha="left", y=0.995, va="top")
-    fig.text(0.02, 0.005, "GDT: Global DT scored on the same stations and dates as the LAM to its right.\n2 m temperature is "
-             "lapse-rate corrected to the station height. Daily values from hourly data unless stated.", fontsize=8, color="0.25", va="bottom")
+    fig.text(0.02, 0.005, "In °C, m/s or mm: a percentage is not defined for a quantity whose target is zero. IFS and Global DT (GDT) use the "
+             "stations and dates of the LAM; in the long runs the IFS values are those of the HARMONIE-AROME sample.\n"
+             "2 m temperature is lapse-rate corrected to the station height. Daily values from hourly data unless stated.",
+             fontsize=8, color="0.25", va="bottom")
     f = out / "lam_summary_bias.png"
     fig.savefig(f, dpi=170, facecolor="white")
     plt.close(fig)

@@ -490,6 +490,9 @@ auxiliary_fields:
   the code -99, and are used only when the list has none.
 - **Selected runs**: `harp_sqlite.run_dates: [20260504, ...]` limits the extraction to these run dates
   (event sets); they must lie within `start_date`..`end_date`.
+- **Same sample as another comparison**: `harp_sqlite.match_extraction: <extraction directory>` keeps only
+  the station, run and step combinations of an earlier extraction. Used for IFS vs Global DT on the sample
+  of the LAM vs Global DT scorecards (`scripts/make_gdt_vs_ifs_lamset.py`).
 - **Stations**: where two station ids share a position, one is kept (Steps 5–8 identify a station by
   latitude and longitude). The position must agree within `max_station_distance_km` between the two
   forecast tables and the observations. `extract_points.area` is not supported; use `filter.area`.
@@ -511,6 +514,7 @@ auxiliary_fields:
   are made from 6-hourly observations.
 - **Observation ids**: rows with a blank or infinite station id are dropped.
 - Config generators: `scripts/make_lam_vs_gdt_longrun.py` (long runs), `scripts/make_lam_heatwave_summer26.py` (event forecasts).
+- Slides: `scripts/plot_chain_slides.py` draws heatmaps and station maps (overall and by terrain) of IFS → Global DT → LAMs.
 
 ### Step 2 — Pre-process
 

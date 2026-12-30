@@ -225,3 +225,15 @@ def test_temperature_checks(case):
     c.execute("UPDATE SYNOP SET T2m=T2m+20 WHERE SID=1")
     c.commit()
     assert list(run(cfg, tmp).index) == ["2"]
+
+
+def test_match_sample(tmp_path):
+    """Only the (date, step, station) combinations of the other extraction are kept."""
+    ref = pd.DataFrame({"date": ["20250701", "20250701", "20250702"], "step": [6, 12, 6], "station_id": ["1", "1", "2"]})
+    ref.to_parquet(tmp_path / "mx2t_A_vs_B_day1.parquet")
+    df = pd.DataFrame({"date": ["20250701", "20250701", "20250702"], "step": [6, 18, 6], "SID": [1, 1, 2]})
+    out, absent = hx.match_sample(df, tmp_path)
+    assert out.index.tolist() == [0, 2]
+    assert absent == 1
+    with pytest.raises(FileNotFoundError):
+        hx.match_sample(df, tmp_path / "none")
