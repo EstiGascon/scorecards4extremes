@@ -179,7 +179,7 @@ def scorecard(exp, out, limit=40):
     f = out / f"lam_summary_{exp}.png"
     fig.savefig(f, dpi=170, facecolor="white")
     plt.close(fig)
-    print(f.relative_to(REPO))
+    print(f)
 
 
 def bias(out):
@@ -222,7 +222,7 @@ def bias(out):
     f = out / "lam_summary_bias.png"
     fig.savefig(f, dpi=170, facecolor="white")
     plt.close(fig)
-    print(f.relative_to(REPO))
+    print(f)
 
 
 if __name__ == "__main__":
