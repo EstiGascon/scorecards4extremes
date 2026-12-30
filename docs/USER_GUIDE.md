@@ -81,6 +81,7 @@ scorecards4extremes/
 │   ├── save.py                     ← Step 8: Write results to CSV
 │   ├── plot.py                     ← Step 9: Draw heatmap scorecards
 │   ├── cams_extract.py             ← Step 3 backend: raw CAMS NetCDF extraction
+│   ├── harp_extract.py             ← Step 3 backend: harp SQLite station tables (LAMs)
 │   ├── quaver_extract.py           ← Step 3 backend: quaver extraction
 │   ├── quaver_backend.py           ← quaver retrieval helper
 │   ├── quaver_compute_backend.py   ← quaver compute helper
@@ -444,6 +445,72 @@ known CAMS species and no pre-extracted parquet already exists (governed by
 is required. See [§5 CAMS variables](#5-supported-variables) for the species table
 and caveats (deterministic only, no orography/lapse-rate correction, no
 `local_obs_climatology`/`station_climatology` threshold support).
+
+#### Station tables from harp — `source: "harp_sqlite"` (limited-area models)
+
+Limited-area model experiments verified with harp (e.g. the DEODE/DestinE on-demand runs)
+are already interpolated to stations and stored in SQLite files. `src/harp_extract.py` joins
+two forecast tables and the observation table by station id and valid time, and writes the
+standard parquet files, so Steps 4–9 are unchanged. Both models and the observations must use
+this source; deterministic mode only.
+
+| Data | File | Table |
+|---|---|---|
+| Forecast | `{path}/{model}/{YYYY}/{MM}/FCTABLE_{PP}_{YYYYMM}_{HH}.sqlite` | `FC` |
+| Observations | `{obs_path}/OBSTABLE_{YYYYMM}.sqlite`, otherwise `OBSTABLE_{YYYY}.sqlite` | `SYNOP` |
+
+```yaml
+read_data:
+  forecast_model1:                 # reference
+    name: "GDT_iekm"
+    source: "harp_sqlite"
+    harp_sqlite: {path: "/path/to/REF_FCTABLES"}      # optional model: <directory>, default = name
+  forecast_model2:                 # evaluated
+    name: "HAR_v5"
+    source: "harp_sqlite"
+    harp_sqlite: {path: "/path/to/MERGED/{yyyymm}/FCTABLE"}   # {yyyymm} = month of the run
+  observation_source: "harp_sqlite"
+  harp_sqlite:
+    obs_path: "/path/to/obstables"
+    exclude_wow: true              # default: drop WOW citizen stations (ids 42XXXXXXXX)
+    max_station_distance_km: 2     # default: drop pairs whose station positions differ by more
+auxiliary_fields:
+  model1: {orog_path: "/ec/vol/destine/continuous_evaluation/destine_orog.grib"}
+  model2: {station_heights_path: "/path/to/station_heights.csv"}   # columns SID, model_height
+```
+
+- **Variables**: `2t`, `mx2t`, `mn2t` (T2m), `10ff`, `mx10ff` (S10m), `tp24` (Pcp).
+- **Lapse-rate correction**: the tables contain uncorrected 2t and `model_elevation` = 0. The model
+  height is read from `station_heights_path` or `orog_path`; without either the run stops. Station
+  heights of the long-run LAMs are made from their own surface geopotential with
+  `scripts/make_lam_station_heights.py`. When the grid changes between runs (event forecasts), the CSV
+  has a `date` column (YYYYMMDD of the run) and the height is taken per run and station
+  (`scripts/make_lam_event_heights.py`). The station height is the one of the forecast station list,
+  which has one value per station; the observation tables can hold several heights for one station and
+  the code -99, and are used only when the list has none.
+- **Selected runs**: `harp_sqlite.run_dates: [20260504, ...]` limits the extraction to these run dates
+  (event sets); they must lie within `start_date`..`end_date`.
+- **Stations**: where two station ids share a position, one is kept (Steps 5–8 identify a station by
+  latitude and longitude). The position must agree within `max_station_distance_km` between the two
+  forecast tables and the observations. `extract_points.area` is not supported; use `filter.area`.
+- **Precipitation**: totals accumulated from the forecast start (LAM in mm although labelled
+  `kg m-2 s-1`, IFS and Global DT in m) are converted to 24 h totals. The observed
+  total ending at the valid time is the reported 24 h value when present, otherwise the sum of the 12, 6, 3
+  or 1 h reports, only when they cover the 24 h without a gap (few stations report 24 h totals at 00 UTC).
+  Trace codes (small negative values) count as 0 mm; values above 400, 300, 200, 150 and 100 mm for
+  24, 12, 6, 3 and 1 h are removed as codes or errors.
+- **Temperature**: two observation checks, both listed in the log. Isolated spikes are removed: values at
+  least 10 °C above, or below, both neighbouring hours. Observations more than 15 °C from both forecasts in
+  the same direction are removed as gross errors (a few stations with faulty sensors; below 0.05 % of the
+  values in the 2024–2026 sets).
+- **Wind**: isolated observation spikes are removed: values of at least 25 m/s that are also at least 3 times
+  both neighbouring hours. The log lists them.
+- **Hourly daily max/min**: `lead_time_frequency: 1` takes the `mx2t`/`mn2t`/`mx10ff` extreme from all 24 hourly
+  values of both models and the observations. Set `require_complete_days: true` so that station days with
+  missing hours are removed. Do not combine it with the `clim_mx2t_*`/`clim_mn2t_*`/`clim_mx10ff_*` percentiles, which
+  are made from 6-hourly observations.
+- **Observation ids**: rows with a blank or infinite station id are dropped.
+- Config generators: `scripts/make_lam_vs_gdt_longrun.py` (long runs), `scripts/make_lam_heatwave_summer26.py` (event forecasts).
 
 ### Step 2 — Pre-process
 

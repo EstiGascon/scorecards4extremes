@@ -1,0 +1,12 @@
+33881571  HAR vs GDT_iekm  mx2t hourly fixed30  heatwave Summer26  configs/deterministic/config_mx2t_hourly_fixed30_HAR_vs_gdt_heatwaveSummer26.yaml
+33881572  HAR vs GDT_iekm  mn2t hourly fixed20  heatwave Summer26  configs/deterministic/config_mn2t_hourly_fixed20_HAR_vs_gdt_heatwaveSummer26.yaml
+33881573  ARO vs GDT_iekm  mx2t hourly fixed30  heatwave Summer26  configs/deterministic/config_mx2t_hourly_fixed30_ARO_vs_gdt_heatwaveSummer26.yaml
+33881574  ARO vs GDT_iekm  mn2t hourly fixed20  heatwave Summer26  configs/deterministic/config_mn2t_hourly_fixed20_ARO_vs_gdt_heatwaveSummer26.yaml
+33881576  ALA vs GDT_iekm  mx2t hourly fixed30  heatwave Summer26  configs/deterministic/config_mx2t_hourly_fixed30_ALA_vs_gdt_heatwaveSummer26.yaml
+33881577  ALA vs GDT_iekm  mn2t hourly fixed20  heatwave Summer26  configs/deterministic/config_mn2t_hourly_fixed20_ALA_vs_gdt_heatwaveSummer26.yaml
+33931802  ALA vs GDT_iekm  mn2t hourly fixed20  heatwave Summer26  configs/deterministic/config_mn2t_hourly_fixed20_ALA_vs_gdt_heatwaveSummer26.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931804  ARO vs GDT_iekm  mn2t hourly fixed20  heatwave Summer26  configs/deterministic/config_mn2t_hourly_fixed20_ARO_vs_gdt_heatwaveSummer26.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931806  HAR vs GDT_iekm  mn2t hourly fixed20  heatwave Summer26  configs/deterministic/config_mn2t_hourly_fixed20_HAR_vs_gdt_heatwaveSummer26.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931855  ALA vs GDT_iekm  mx2t hourly fixed30  heatwave Summer26  configs/deterministic/config_mx2t_hourly_fixed30_ALA_vs_gdt_heatwaveSummer26.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931858  ARO vs GDT_iekm  mx2t hourly fixed30  heatwave Summer26  configs/deterministic/config_mx2t_hourly_fixed30_ARO_vs_gdt_heatwaveSummer26.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931861  HAR vs GDT_iekm  mx2t hourly fixed30  heatwave Summer26  configs/deterministic/config_mx2t_hourly_fixed30_HAR_vs_gdt_heatwaveSummer26.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)

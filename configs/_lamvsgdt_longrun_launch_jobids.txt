@@ -1,0 +1,96 @@
+33859680  HAR_v5 vs GDT_iekm  mx2t p99  202507 long run pilot  configs/deterministic/config_mx2t_p99obsclim_HAR_v5_vs_gdt_202507_longrun.yaml
+33862490  HAR_v5 vs GDT_iekm  mx2t fixed30  202507 long run  configs/deterministic/config_mx2t_fixed30_HAR_v5_vs_gdt_202507_longrun.yaml
+33862491  ARO_v5 vs GDT_iekm  mx2t p99obsclim  202507 long run  configs/deterministic/config_mx2t_p99obsclim_ARO_v5_vs_gdt_202507_longrun.yaml
+33862492  ALA_v5 vs GDT_iekm  mx2t p99obsclim  202507 long run  configs/deterministic/config_mx2t_p99obsclim_ALA_v5_vs_gdt_202507_longrun.yaml
+33862494  ARO_v5 vs GDT_iekm  mx2t fixed30  202507 long run  configs/deterministic/config_mx2t_fixed30_ARO_v5_vs_gdt_202507_longrun.yaml  (after 33862491)
+33862495  ALA_v5 vs GDT_iekm  mx2t fixed30  202507 long run  configs/deterministic/config_mx2t_fixed30_ALA_v5_vs_gdt_202507_longrun.yaml  (after 33862492)
+33863942  HAR_v5 vs GDT_iekm  mx2t hourly fixed30  202507 long run  configs/deterministic/config_mx2t_hourly_fixed30_HAR_v5_vs_gdt_202507_longrun.yaml
+33863943  ARO_v5 vs GDT_iekm  mx2t hourly fixed30  202507 long run  configs/deterministic/config_mx2t_hourly_fixed30_ARO_v5_vs_gdt_202507_longrun.yaml
+33863945  ALA_v5 vs GDT_iekm  mx2t hourly fixed30  202507 long run  configs/deterministic/config_mx2t_hourly_fixed30_ALA_v5_vs_gdt_202507_longrun.yaml
+33867015  HAR_v5 vs GDT_iekm  mn2t hourly fixed20  202507 long run  configs/deterministic/config_mn2t_hourly_fixed20_HAR_v5_vs_gdt_202507_longrun.yaml
+33867016  ARO_v5 vs GDT_iekm  mn2t hourly fixed20  202507 long run  configs/deterministic/config_mn2t_hourly_fixed20_ARO_v5_vs_gdt_202507_longrun.yaml
+33867017  ALA_v5 vs GDT_iekm  mn2t hourly fixed20  202507 long run  configs/deterministic/config_mn2t_hourly_fixed20_ALA_v5_vs_gdt_202507_longrun.yaml
+33867019  HAR_v5 vs GDT_iekm  mx10ff hourly fixed12  202507 long run  configs/deterministic/config_mx10ff_hourly_fixed12_HAR_v5_vs_gdt_202507_longrun.yaml
+33867022  ARO_v5 vs GDT_iekm  mx10ff hourly fixed12  202507 long run  configs/deterministic/config_mx10ff_hourly_fixed12_ARO_v5_vs_gdt_202507_longrun.yaml
+33867023  ALA_v5 vs GDT_iekm  mx10ff hourly fixed12  202507 long run  configs/deterministic/config_mx10ff_hourly_fixed12_ALA_v5_vs_gdt_202507_longrun.yaml
+33867025  HAR_v5 vs GDT_iekm  tp24 fixed30  202507 long run  configs/deterministic/config_tp24_fixed30_HAR_v5_vs_gdt_202507_longrun.yaml
+33867028  ARO_v5 vs GDT_iekm  tp24 fixed30  202507 long run  configs/deterministic/config_tp24_fixed30_ARO_v5_vs_gdt_202507_longrun.yaml
+33867029  ALA_v5 vs GDT_iekm  tp24 fixed30  202507 long run  configs/deterministic/config_tp24_fixed30_ALA_v5_vs_gdt_202507_longrun.yaml
+33868158  HAR_v5 vs GDT_iekm  mn2t p1obsclim  202507 long run  configs/deterministic/config_mn2t_p1obsclim_HAR_v5_vs_gdt_202507_longrun.yaml
+33868159  ARO_v5 vs GDT_iekm  mn2t p1obsclim  202507 long run  configs/deterministic/config_mn2t_p1obsclim_ARO_v5_vs_gdt_202507_longrun.yaml
+33868160  ALA_v5 vs GDT_iekm  mn2t p1obsclim  202507 long run  configs/deterministic/config_mn2t_p1obsclim_ALA_v5_vs_gdt_202507_longrun.yaml
+33868162  HAR_v5 vs GDT_iekm  mx10ff p99obsclim  202507 long run  configs/deterministic/config_mx10ff_p99obsclim_HAR_v5_vs_gdt_202507_longrun.yaml
+33868164  ARO_v5 vs GDT_iekm  mx10ff p99obsclim  202507 long run  configs/deterministic/config_mx10ff_p99obsclim_ARO_v5_vs_gdt_202507_longrun.yaml
+33868165  ALA_v5 vs GDT_iekm  mx10ff p99obsclim  202507 long run  configs/deterministic/config_mx10ff_p99obsclim_ALA_v5_vs_gdt_202507_longrun.yaml
+33868166  HAR_v5 vs GDT_iekm  tp24 p99obsclim  202507 long run  configs/deterministic/config_tp24_p99obsclim_HAR_v5_vs_gdt_202507_longrun.yaml
+33868167  ARO_v5 vs GDT_iekm  tp24 p99obsclim  202507 long run  configs/deterministic/config_tp24_p99obsclim_ARO_v5_vs_gdt_202507_longrun.yaml
+33868168  ALA_v5 vs GDT_iekm  tp24 p99obsclim  202507 long run  configs/deterministic/config_tp24_p99obsclim_ALA_v5_vs_gdt_202507_longrun.yaml
+33870090  HAR_v5 vs GDT_iekm  mx10ff hourly fixed12  202411 long run  configs/deterministic/config_mx10ff_hourly_fixed12_HAR_v5_vs_gdt_202411_longrun.yaml
+33870091  ARO_v5 vs GDT_iekm  mx10ff hourly fixed12  202411 long run  configs/deterministic/config_mx10ff_hourly_fixed12_ARO_v5_vs_gdt_202411_longrun.yaml
+33870092  ALA_v5 vs GDT_iekm  mx10ff hourly fixed12  202411 long run  configs/deterministic/config_mx10ff_hourly_fixed12_ALA_v5_vs_gdt_202411_longrun.yaml
+33870093  HAR_v5 vs GDT_iekm  mx10ff p99obsclim  202411 long run  configs/deterministic/config_mx10ff_p99obsclim_HAR_v5_vs_gdt_202411_longrun.yaml
+33870094  ARO_v5 vs GDT_iekm  mx10ff p99obsclim  202411 long run  configs/deterministic/config_mx10ff_p99obsclim_ARO_v5_vs_gdt_202411_longrun.yaml
+33870095  ALA_v5 vs GDT_iekm  mx10ff p99obsclim  202411 long run  configs/deterministic/config_mx10ff_p99obsclim_ALA_v5_vs_gdt_202411_longrun.yaml
+33870096  HAR_v5 vs GDT_iekm  tp24 fixed30  202411 long run  configs/deterministic/config_tp24_fixed30_HAR_v5_vs_gdt_202411_longrun.yaml
+33870097  ARO_v5 vs GDT_iekm  tp24 fixed30  202411 long run  configs/deterministic/config_tp24_fixed30_ARO_v5_vs_gdt_202411_longrun.yaml
+33870098  ALA_v5 vs GDT_iekm  tp24 fixed30  202411 long run  configs/deterministic/config_tp24_fixed30_ALA_v5_vs_gdt_202411_longrun.yaml
+33870099  HAR_v5 vs GDT_iekm  tp24 p99obsclim  202411 long run  configs/deterministic/config_tp24_p99obsclim_HAR_v5_vs_gdt_202411_longrun.yaml  (after 33870096)
+33870100  ARO_v5 vs GDT_iekm  tp24 p99obsclim  202411 long run  configs/deterministic/config_tp24_p99obsclim_ARO_v5_vs_gdt_202411_longrun.yaml  (after 33870097)
+33870101  ALA_v5 vs GDT_iekm  tp24 p99obsclim  202411 long run  configs/deterministic/config_tp24_p99obsclim_ALA_v5_vs_gdt_202411_longrun.yaml  (after 33870098)
+33871524  HAR_v5 vs GDT_iekm  mx2t p99obsclim  202411 long run  configs/deterministic/config_mx2t_p99obsclim_HAR_v5_vs_gdt_202411_longrun.yaml
+33871525  ARO_v5 vs GDT_iekm  mx2t p99obsclim  202411 long run  configs/deterministic/config_mx2t_p99obsclim_ARO_v5_vs_gdt_202411_longrun.yaml
+33871526  ALA_v5 vs GDT_iekm  mx2t p99obsclim  202411 long run  configs/deterministic/config_mx2t_p99obsclim_ALA_v5_vs_gdt_202411_longrun.yaml
+33871528  HAR_v5 vs GDT_iekm  mn2t p1obsclim  202411 long run  configs/deterministic/config_mn2t_p1obsclim_HAR_v5_vs_gdt_202411_longrun.yaml
+33871529  ARO_v5 vs GDT_iekm  mn2t p1obsclim  202411 long run  configs/deterministic/config_mn2t_p1obsclim_ARO_v5_vs_gdt_202411_longrun.yaml
+33871530  ALA_v5 vs GDT_iekm  mn2t p1obsclim  202411 long run  configs/deterministic/config_mn2t_p1obsclim_ALA_v5_vs_gdt_202411_longrun.yaml
+33871532  HAR_v5 vs GDT_iekm  mn2t hourly fixedm5  202411 long run  configs/deterministic/config_mn2t_hourly_fixedm5_HAR_v5_vs_gdt_202411_longrun.yaml
+33871533  ARO_v5 vs GDT_iekm  mn2t hourly fixedm5  202411 long run  configs/deterministic/config_mn2t_hourly_fixedm5_ARO_v5_vs_gdt_202411_longrun.yaml
+33871534  ALA_v5 vs GDT_iekm  mn2t hourly fixedm5  202411 long run  configs/deterministic/config_mn2t_hourly_fixedm5_ALA_v5_vs_gdt_202411_longrun.yaml
+33931800  ALA_v5 vs GDT_iekm  mn2t hourly fixed20  202507 long run  configs/deterministic/config_mn2t_hourly_fixed20_ALA_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931803  ARO_v5 vs GDT_iekm  mn2t hourly fixed20  202507 long run  configs/deterministic/config_mn2t_hourly_fixed20_ARO_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931805  HAR_v5 vs GDT_iekm  mn2t hourly fixed20  202507 long run  configs/deterministic/config_mn2t_hourly_fixed20_HAR_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931809  ALA_v5 vs GDT_iekm  mn2t hourly fixedm5  202411 long run  configs/deterministic/config_mn2t_hourly_fixedm5_ALA_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931810  ARO_v5 vs GDT_iekm  mn2t hourly fixedm5  202411 long run  configs/deterministic/config_mn2t_hourly_fixedm5_ARO_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931811  HAR_v5 vs GDT_iekm  mn2t hourly fixedm5  202411 long run  configs/deterministic/config_mn2t_hourly_fixedm5_HAR_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931812  ALA_v5 vs GDT_iekm  mn2t p1obsclim  202411 long run  configs/deterministic/config_mn2t_p1obsclim_ALA_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931813  ALA_v5 vs GDT_iekm  mn2t p1obsclim  202507 long run  configs/deterministic/config_mn2t_p1obsclim_ALA_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931814  ARO_v5 vs GDT_iekm  mn2t p1obsclim  202411 long run  configs/deterministic/config_mn2t_p1obsclim_ARO_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931815  ARO_v5 vs GDT_iekm  mn2t p1obsclim  202507 long run  configs/deterministic/config_mn2t_p1obsclim_ARO_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931816  HAR_v5 vs GDT_iekm  mn2t p1obsclim  202411 long run  configs/deterministic/config_mn2t_p1obsclim_HAR_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931817  HAR_v5 vs GDT_iekm  mn2t p1obsclim  202507 long run  configs/deterministic/config_mn2t_p1obsclim_HAR_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931818  ALA_v5 vs GDT_iekm  mx10ff hourly fixed12  202411 long run  configs/deterministic/config_mx10ff_hourly_fixed12_ALA_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931820  ALA_v5 vs GDT_iekm  mx10ff hourly fixed12  202507 long run  configs/deterministic/config_mx10ff_hourly_fixed12_ALA_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931821  ARO_v5 vs GDT_iekm  mx10ff hourly fixed12  202411 long run  configs/deterministic/config_mx10ff_hourly_fixed12_ARO_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931825  ARO_v5 vs GDT_iekm  mx10ff hourly fixed12  202507 long run  configs/deterministic/config_mx10ff_hourly_fixed12_ARO_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931828  HAR_v5 vs GDT_iekm  mx10ff hourly fixed12  202411 long run  configs/deterministic/config_mx10ff_hourly_fixed12_HAR_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931830  HAR_v5 vs GDT_iekm  mx10ff hourly fixed12  202507 long run  configs/deterministic/config_mx10ff_hourly_fixed12_HAR_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931833  ALA_v5 vs GDT_iekm  mx10ff p99obsclim  202411 long run  configs/deterministic/config_mx10ff_p99obsclim_ALA_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931834  ALA_v5 vs GDT_iekm  mx10ff p99obsclim  202507 long run  configs/deterministic/config_mx10ff_p99obsclim_ALA_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931835  ARO_v5 vs GDT_iekm  mx10ff p99obsclim  202411 long run  configs/deterministic/config_mx10ff_p99obsclim_ARO_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931836  ARO_v5 vs GDT_iekm  mx10ff p99obsclim  202507 long run  configs/deterministic/config_mx10ff_p99obsclim_ARO_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931837  HAR_v5 vs GDT_iekm  mx10ff p99obsclim  202411 long run  configs/deterministic/config_mx10ff_p99obsclim_HAR_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931840  HAR_v5 vs GDT_iekm  mx10ff p99obsclim  202507 long run  configs/deterministic/config_mx10ff_p99obsclim_HAR_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931845  ALA_v5 vs GDT_iekm  mx2t p99obsclim  202507 long run  configs/deterministic/config_mx2t_p99obsclim_ALA_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931846  ALA_v5 vs GDT_iekm  mx2t fixed30  202507 long run  configs/deterministic/config_mx2t_fixed30_ALA_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks; after 33931845)
+33931848  ARO_v5 vs GDT_iekm  mx2t p99obsclim  202507 long run  configs/deterministic/config_mx2t_p99obsclim_ARO_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931850  ARO_v5 vs GDT_iekm  mx2t fixed30  202507 long run  configs/deterministic/config_mx2t_fixed30_ARO_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks; after 33931848)
+33931852  HAR_v5 vs GDT_iekm  mx2t p99obsclim  202507 long run  configs/deterministic/config_mx2t_p99obsclim_HAR_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931853  HAR_v5 vs GDT_iekm  mx2t fixed30  202507 long run  configs/deterministic/config_mx2t_fixed30_HAR_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks; after 33931852)
+33931854  ALA_v5 vs GDT_iekm  mx2t hourly fixed30  202507 long run  configs/deterministic/config_mx2t_hourly_fixed30_ALA_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931856  ARO_v5 vs GDT_iekm  mx2t hourly fixed30  202507 long run  configs/deterministic/config_mx2t_hourly_fixed30_ARO_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931859  HAR_v5 vs GDT_iekm  mx2t hourly fixed30  202507 long run  configs/deterministic/config_mx2t_hourly_fixed30_HAR_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931862  ALA_v5 vs GDT_iekm  mx2t p99obsclim  202411 long run  configs/deterministic/config_mx2t_p99obsclim_ALA_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931866  ARO_v5 vs GDT_iekm  mx2t p99obsclim  202411 long run  configs/deterministic/config_mx2t_p99obsclim_ARO_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931867  HAR_v5 vs GDT_iekm  mx2t p99obsclim  202411 long run  configs/deterministic/config_mx2t_p99obsclim_HAR_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931868  ALA_v5 vs GDT_iekm  tp24 p99obsclim  202411 long run  configs/deterministic/config_tp24_p99obsclim_ALA_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931869  ALA_v5 vs GDT_iekm  tp24 fixed30  202411 long run  configs/deterministic/config_tp24_fixed30_ALA_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks; after 33931868)
+33931870  ALA_v5 vs GDT_iekm  tp24 p99obsclim  202507 long run  configs/deterministic/config_tp24_p99obsclim_ALA_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931871  ALA_v5 vs GDT_iekm  tp24 fixed30  202507 long run  configs/deterministic/config_tp24_fixed30_ALA_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks; after 33931870)
+33931872  ARO_v5 vs GDT_iekm  tp24 p99obsclim  202411 long run  configs/deterministic/config_tp24_p99obsclim_ARO_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931873  ARO_v5 vs GDT_iekm  tp24 fixed30  202411 long run  configs/deterministic/config_tp24_fixed30_ARO_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks; after 33931872)
+33931874  ARO_v5 vs GDT_iekm  tp24 p99obsclim  202507 long run  configs/deterministic/config_tp24_p99obsclim_ARO_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931875  ARO_v5 vs GDT_iekm  tp24 fixed30  202507 long run  configs/deterministic/config_tp24_fixed30_ARO_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks; after 33931874)
+33931880  HAR_v5 vs GDT_iekm  tp24 p99obsclim  202411 long run  configs/deterministic/config_tp24_p99obsclim_HAR_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931882  HAR_v5 vs GDT_iekm  tp24 fixed30  202411 long run  configs/deterministic/config_tp24_fixed30_HAR_v5_vs_gdt_202411_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks; after 33931880)
+33931884  HAR_v5 vs GDT_iekm  tp24 p99obsclim  202507 long run  configs/deterministic/config_tp24_p99obsclim_HAR_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks)
+33931885  HAR_v5 vs GDT_iekm  tp24 fixed30  202507 long run  configs/deterministic/config_tp24_fixed30_HAR_v5_vs_gdt_202507_longrun.yaml  (rerun 2026-12-29: station heights, one id per position, temperature checks; after 33931884)

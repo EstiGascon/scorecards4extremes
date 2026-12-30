@@ -128,6 +128,8 @@ try:
 except ImportError:
     CAMS_EXTRACT_AVAILABLE = False
 
+import harp_extract  # source: harp_sqlite (station-interpolated LAM experiments)
+
 
 def load_config(config_file='config.yaml'):
     """Load configuration from YAML file"""
@@ -330,6 +332,10 @@ def main():
             # ====================================================================
             run_mode = config.get('mode', 'deterministic')
             
+            if run_mode == 'ensemble' and paths['fc1_source'] == 'harp_sqlite':
+                print("\nERROR: source 'harp_sqlite' supports mode: deterministic only")
+                sys.exit(1)
+
             if run_mode == 'ensemble':
                 # ============================================================
                 # ENSEMBLE WORKFLOW (Steps 3-9)
@@ -770,6 +776,10 @@ def main():
             if backend == 'local' and CAMS_EXTRACT_AVAILABLE and config['variable'] in cams_extract.SPECIES:
                 backend = 'cams_extract'
 
+            # harp SQLite tables are already at station points.
+            if paths['fc1_source'] == 'harp_sqlite':
+                backend = 'harp_extract'
+
             if backend == 'quaver_extract' and not QUAVER_EXTRACT_AVAILABLE:
                 print("\nERROR: backend='quaver_extract' but quaver_extract.py not importable "
                       "(check vtb/quaver modules, e.g. `module load quaver/3.6.4`)")
@@ -855,6 +865,8 @@ def main():
                         point_data_path = quaver_extract.run_step3(config_partial, paths, preprocess_settings)
                     elif backend == 'cams_extract':
                         point_data_path = cams_extract.run_step3(config_partial, paths, preprocess_settings)
+                    elif backend == 'harp_extract':
+                        point_data_path = harp_extract.run_step3(config_partial, paths, preprocess_settings)
                     else:
                         point_data_path = _get_extract_points().run_step3(config_partial, paths, preprocess_settings)
                     # Restore full forecast_days so scoring uses all days
@@ -867,6 +879,8 @@ def main():
                         point_data_path = quaver_extract.run_step3(config, paths, preprocess_settings)
                     elif backend == 'cams_extract':
                         point_data_path = cams_extract.run_step3(config, paths, preprocess_settings)
+                    elif backend == 'harp_extract':
+                        point_data_path = harp_extract.run_step3(config, paths, preprocess_settings)
                     else:
                         point_data_path = _get_extract_points().run_step3(config, paths, preprocess_settings)
             else:
@@ -877,6 +891,8 @@ def main():
                     point_data_path = quaver_extract.run_step3(config, paths, preprocess_settings)
                 elif backend == 'cams_extract':
                     point_data_path = cams_extract.run_step3(config, paths, preprocess_settings)
+                elif backend == 'harp_extract':
+                    point_data_path = harp_extract.run_step3(config, paths, preprocess_settings)
                 else:
                     point_data_path = _get_extract_points().run_step3(config, paths, preprocess_settings)
 
