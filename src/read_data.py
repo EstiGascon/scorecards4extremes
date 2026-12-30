@@ -33,6 +33,15 @@ def _resolve_forecast_source(cfg_model, model_label, config):
             raise FileNotFoundError(f"{model_label} path not found: {path}")
         return path, name, source
 
+    elif source == 'harp_sqlite':
+        # harp FCTABLE root; '{yyyymm}' is filled per run in harp_extract, so only
+        # the part before it can be checked here.
+        path = cfg_model['harp_sqlite']['path']
+        print(f"  Path: {path}")
+        if not Path(path.split('{yyyymm}')[0]).exists():
+            raise FileNotFoundError(f"{model_label} path not found: {path}")
+        return path, name, source
+
     elif source == 'mars':
         # Retrieve forecast GRIB now, then treat as local_grib downstream.
         import mars_retrieve
@@ -92,6 +101,10 @@ def run_step1(config):
     # Read forecast model 2
     print("\nForecast Model 2:")
     fc2_path, fc2_name, fc2_source = _resolve_forecast_source(cfg['forecast_model2'], "Forecast model 2", config)
+    harp = [src == 'harp_sqlite' for src in (fc1_source, fc2_source, cfg['observation_source'])]
+    if any(harp) and not all(harp):
+        raise ValueError("source 'harp_sqlite' must be used for both models and the observations "
+                         "(they are joined by harp station id)")
     
     # Read observation data
     print("\nObservation data:")
@@ -106,6 +119,12 @@ def run_step1(config):
 
     elif obs_source == 'cams_netcdf':
         obs_path = cfg['cams_netcdf']['obs_path']
+        print(f"  Path: {obs_path}")
+        if not Path(obs_path).exists():
+            raise FileNotFoundError(f"Observation path not found: {obs_path}")
+
+    elif obs_source == 'harp_sqlite':
+        obs_path = cfg['harp_sqlite']['obs_path']
         print(f"  Path: {obs_path}")
         if not Path(obs_path).exists():
             raise FileNotFoundError(f"Observation path not found: {obs_path}")
