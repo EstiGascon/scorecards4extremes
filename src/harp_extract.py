@@ -29,6 +29,8 @@ Config (read_data):
     require_complete_days: false # keep a station's forecast day only if every step of it is
                                  # present (default false; use with hourly daily max/min)
     run_dates: [20260504, ...]   # optional: only these runs (event sets), within start/end_date
+    match_extraction: DIR        # optional: keep only the station, run and step combinations of an
+                                 # earlier extraction, so that two comparisons use the same sample
 
 2t lapse-rate correction. The tables hold uncorrected 2t and model_elevation is 0,
 so the model surface height is taken from auxiliary_fields.model1/model2:
@@ -366,6 +368,19 @@ def one_station_per_position(df, day):
     return df[best.reindex(df.index) == df["SID"]]
 
 
+def match_sample(df, directory):
+    """Rows of df whose (date, step, station) are in the parquet files of another extraction.
+
+    Returns (frame, number of combinations of the other extraction that df does not have)."""
+    files = sorted(Path(directory).glob("*_day*.parquet"))
+    if not files:
+        raise FileNotFoundError(f"harp_sqlite.match_extraction: no extraction in {directory}")
+    ref = pd.concat([pd.read_parquet(f, columns=["date", "step", "station_id"]) for f in files])
+    want = pd.MultiIndex.from_arrays([ref["date"].astype(str), ref["step"].astype(int), ref["station_id"].astype(int)])
+    have = pd.MultiIndex.from_arrays([df["date"], df["step"].astype(int), df["SID"]])
+    return df[have.isin(want)], int((~want.isin(have)).sum())
+
+
 # ---------------------------------------------------------------------------
 # Step 3 entry point
 # ---------------------------------------------------------------------------
@@ -469,6 +484,14 @@ def run_step3(config, paths, preprocess_settings):
               f"largest {sorted((round(float(x), 1) for x in spikes.values()), reverse=True)[:10]} degC")
     print(f"  Pairs dropped, station positions > {max_km:g} km apart: {far:,}")
 
+    match = ocfg.get("match_extraction")
+    if match:
+        n0 = len(df)
+        df, absent = match_sample(df, match)
+        print(f"  Sample of {match}: {len(df):,} of {n0:,} pairs kept, {absent:,} pairs of that sample not available")
+        if df.empty:
+            raise RuntimeError("harp_sqlite: no pairs in common with match_extraction")
+
     # Static fields, one value per station
     aux = config.get("auxiliary_fields") or {}
     st = df.drop_duplicates("SID").set_index("SID")[["lat", "lon"]]
@@ -507,7 +530,9 @@ def run_step3(config, paths, preprocess_settings):
         df = df[ok & df["obs_value"].between(-100, 60)]
         print(f"  Pairs after height and temperature checks: {len(df):,} of {n0:,}")
 
-    if pvar == "2t":
+    if pvar == "2t" and match:
+        print("  Gross-error check not repeated: the matched sample has passed it")
+    elif pvar == "2t":
         e1, e2 = df["obs_value"] - df["fc1_value"], df["obs_value"] - df["fc2_value"]
         gross = (np.minimum(e1, e2) > TEMP_DEPARTURE) | (np.maximum(e1, e2) < -TEMP_DEPARTURE)
         print(f"  Observations more than {TEMP_DEPARTURE:g} degC from both forecasts in the same direction, removed: "
