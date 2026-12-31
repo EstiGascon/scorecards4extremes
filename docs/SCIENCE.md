@@ -72,19 +72,19 @@ where $Q_p$ denotes the $p$-th sample quantile. The climatology should not inclu
 period; the files of this repository cover 2005–2024.
 
 **Precipitation in dry months.** Where a station has precipitation on less than $1 - p$ of the days
-of a month, $T_s^{(m)}$ is 0 mm and every dry day would count as an event. Station-months whose threshold is
-below 1 mm are therefore not verified (`local_obs_climatology.min_threshold`).
+of a month, $T_s^{(m)}$ is 0 mm and every dry day counts as an event. By default these station-months are verified.
+The option `local_obs_climatology.min_threshold` leaves out those with a threshold below the given value.
 
-- *Basis.* Pooling stations relies on percentile events being about equally frequent everywhere (Magnusson et al.
-  2014); pooling samples with different event frequencies inflates scores such as ETS (Hamill & Juras 2006). SEEPS
-  also leaves out dry climates, with a stricter criterion: stations where more than 85% of the days of the month are
-  dry (Rodwell et al. 2010).
-- *Value.* 1 mm per day is a common definition of a wet day (Schär et al. 2016). It is a choice of this tool, not a
-  value taken from a verification standard.
-- *Sensitivity.* In one comparison of deterministic forecasts (p99, day 3, May–November 2026), ETS of the reference
-  was 0.63 in Europe without a minimum, 0.120 with 0.1 mm and 0.119 with 1 mm; the results in the northern
-  extratropics and the tropics were similar. The minimum of 1 mm left out 3–4% of the cases.
-- *Limitation.* The precipitation that does occur in these station-months, which can be heavy, is not verified.
+- *Effect.* In one comparison of deterministic forecasts (p99, day 3, May–November 2026, Europe), 2% of the cases had
+  a threshold of 0 mm and gave 71% of the events. ETS of the reference was 0.63 with them and 0.12 without them. ETS,
+  POD, FAR, SEDI and the absolute BSS are the most affected; twMAE and twRMSE change little. Forecasts that are
+  slightly negative (about −0.01 mm) count as misses at these stations.
+- *Related work.* Pooling stations relies on percentile events being about equally frequent everywhere (Magnusson et
+  al. 2014); pooling samples with different event frequencies inflates scores such as ETS (Hamill & Juras 2006). SEEPS
+  leaves out stations where more than 85% of the days of the month are dry (Rodwell et al. 2010).
+- *Value.* With a minimum of 1 mm, a common definition of a wet day (Schär et al. 2016), 3–4% of the cases of that
+  comparison were left out. The precipitation that does occur in these station-months, which can be heavy, is then
+  not verified.
 
 ### Alternative threshold methods
 

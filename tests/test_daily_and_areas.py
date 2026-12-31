@@ -109,18 +109,18 @@ def _climatology_file(folder, month, stations):
     (folder / f'clim_tp_1_{month:02d}_20years_2005_2024_65').write_text('\n'.join(lines))
 
 
-def test_no_precipitation_events_of_0_mm(tmp_path):
-    """At dry stations the percentile is 0 mm: 0 >= 0 must not be an event."""
+def test_minimum_precipitation_threshold(tmp_path):
+    """By default all the percentiles are used, also 0 mm; min_threshold leaves out the lower ones."""
     _climatology_file(tmp_path, 1, {(30., 5.): 0., (35., 5.): 0.9, (40., 5.): 1., (45., 5.): 12.})
     data = _data([24] * 4, [0] * 4)
     data['lat'] = [30., 35., 40., 45.]
     clim = {'path': str(tmp_path), 'percentile': 99}
     config = {'variable': 'tp24', 'threshold': {'method': 'local_obs_climatology', 'event_type': 'above',
                                                 'local_obs_climatology': clim}}
+    assert np.allclose(threshold.run_step5(config, data)[0], [0., 0.9, 1., 12.])
+    clim['min_threshold'] = 1.
     values, _ = threshold.run_step5(config, data)
     assert np.isnan(values[:2]).all() and values[2:].tolist() == [1., 12.]
-    clim['min_threshold'] = 0
-    assert np.allclose(threshold.run_step5(config, data)[0], [0., 0.9, 1., 12.])
 
 
 def test_missing_climatology_month_is_an_error(tmp_path):

@@ -90,7 +90,7 @@ threshold:
     last_year: 2024
     min_availability_pct: 65
     max_match_dist: 0.1      # degrees lat/lon
-    min_threshold: 1.0       # default 1 mm for tp, none for other variables
+    # min_threshold: 1.0     # optional (mm for tp); default: no minimum
     allow_missing_months: false  # true: leave out the months without a file instead of stopping
 ```
 
@@ -108,8 +108,8 @@ e.g. `clim_2t_1_10_20years_2005_2024_65` for October.
   is defined relative to its own local climate
 - **Pitfall:** requires pre-computed clim files; stations not matched within 0.1° get
   `NaN` threshold and are excluded; match rate should be checked (see log output)
-- **Precipitation in dry months:** where the percentile is 0 mm every dry day would be an event. Rows with a
-  threshold below `min_threshold` are not verified; the log gives their number
+- **Precipitation in dry months:** where the percentile is 0 mm every dry day is an event. The option
+  `min_threshold` leaves out the rows with a lower threshold; the log gives their number
 
 ---
 
