@@ -42,6 +42,8 @@ obsclim_*.err
 ecsbatch.log.*
 combined_plot_*.out
 combined_plot_*.err
+combine_vars_*.out
+combine_vars_*.err
 twcrps_panels_*.out
 twcrps_panels_*.err
 ocean_summary_*.out
