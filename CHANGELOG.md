@@ -20,7 +20,7 @@ updated automatically: calculate the scores again (`skip_scoring_if_exists: fals
   (`threshold.local_obs_climatology.min_threshold`). In them every dry day counted as an extreme event.
 - **Month of the threshold.** It is the month of the verified day; a value valid at 00 UTC on the first day of a month
   belongs to the previous month.
-- **Quality control.** Limits of the wind speed (0–50 m/s when the configuration does not give others), and limits applied
+- **Quality control.** Limits of the wind speed (0–70 m/s when the configuration does not give others), and limits applied
   also to the forecasts of temperature and wind.
 - **Filters in ensemble mode.** `remove_coastal_stations` and `filter.area` are applied in both modes.
 - **Significance.** The interval is that of the difference shown, for all the scores, and the random numbers have a

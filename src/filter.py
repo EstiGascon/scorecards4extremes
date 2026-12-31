@@ -143,9 +143,9 @@ def valid_limits(variable, cfg):
     if physical == '2t':
         return cfg.get('min_valid_temperature', -60.0), cfg.get('max_valid_temperature', 60.0)
     if physical == '10ff':
-        # Observed 6-hourly winds above 50 m/s are nearly always errors (in a year over Europe 870
-        # values, with forecasts of about 2 m/s); they dominate the squared errors of the tail.
-        return cfg.get('min_valid_wind_speed', 0.0), cfg.get('max_valid_wind_speed', 50.0)
+        # Observed 6-hourly winds above 70 m/s are nearly always errors (in a year over Europe 532
+        # values, while no forecast exceeded 32 m/s); they dominate the squared errors of the tail.
+        return cfg.get('min_valid_wind_speed', 0.0), cfg.get('max_valid_wind_speed', 70.0)
     if physical in ('tp24', 'tp'):
         return 0.0, cfg.get('max_valid_precipitation')
     return None, None

@@ -109,7 +109,7 @@ filter:
   max_valid_precipitation: 800.0  # quality control of tp24 (mm)
   # min_valid_temperature: -60.0  # quality control of 2t, mx2t, mn2t (°C)
   # max_valid_temperature: 60.0
-  # max_valid_wind_speed: 50.0    # quality control of 10ff, mx10ff (m/s)
+  # max_valid_wind_speed: 70.0    # quality control of 10ff, mx10ff (m/s)
 
 # ============================================================================
 # STEP 5: THRESHOLD
