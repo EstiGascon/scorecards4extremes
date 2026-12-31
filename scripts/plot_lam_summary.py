@@ -19,7 +19,11 @@ colour limits of src/plot.py): ETS (new - ref) / (1 - ref), positive = better; t
 (new - ref) / ref, negative = better. Blue = better, box = significant (paired date-block
 bootstrap). Comparisons without results are marked n/a.
 
-Usage: python scripts/plot_lam_summary.py [--out results/lam_vs_gdt_summary]
+With --all-stations the results of make_lam_allstations.py are used: coastal stations included for all
+variables, and the WOW citizen stations for Min T < -5 °C of November 2024. WOW is not used for wind: it
+measures less than half of the wind of the standard stations nearby (OPTIONS['wow_wind'] selects those results).
+
+Usage: python scripts/plot_lam_summary.py [--all-stations] [--out results/lam_vs_gdt_summary[_allstations]]
 """
 import argparse
 import sys
@@ -68,12 +72,38 @@ BIAS_ROWS = {  # config label per experiment -> row label
 }
 
 
-def result_dir(exp, cfg, step, model):
+OPTIONS = {"all_stations": False,           # set by --all-stations
+           "wow_wind": False}               # 10 m wind with the WOW stations, only to show their effect
+OUT = "results/lam_vs_gdt_summary"
+
+
+def has_wow(exp, cfg):
+    """True when the all-stations version of a scorecard includes WOW stations (see make_lam_allstations.py)."""
+    return exp == "202411" and "fixed" in cfg and cfg.startswith("mn2t") or OPTIONS["wow_wind"] and exp == "202411" and cfg == "mx10ff_hourly_fixed12"
+
+
+def add_arguments(ap):
+    ap.add_argument("--all-stations", action="store_true", help="results with the coastal and WOW stations (make_lam_allstations.py)")
+    ap.add_argument("--out", help=f"default {OUT}, or {OUT}_allstations")
+
+
+def output_folder(args):
+    """Apply the options of add_arguments; returns the output folder."""
+    OPTIONS["all_stations"] = args.all_stations
+    out = REPO / (args.out or OUT + ("_allstations" if args.all_stations else ""))
+    out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+def result_dir(exp, cfg, step, model, all_stations=None):
     """Results of one comparison; step 'gdt' = Global DT vs IFS, 'lam' = LAM vs Global DT."""
     if exp == "heatwaveSummer26":
         name = f"{cfg}_GDT_vs_ifs_{exp}_{model}" if step == "gdt" else f"{cfg}_{model}_vs_gdt_{exp}"
     else:
         name = f"{cfg}_GDT_vs_ifs_{exp}_longrun" if step == "gdt" else f"{cfg}_{model}_v5_vs_gdt_{exp}_longrun"
+    if OPTIONS["all_stations"] if all_stations is None else all_stations:
+        if not cfg.startswith("mx10ff") or has_wow(exp, cfg):          # the other wind results already have the coastal stations
+            name += "_allstations"
     return REPO / "results" / name
 
 
@@ -188,7 +218,8 @@ def scorecard(exp, out):
              f"Grey italic: fewer than {MIN_EVENTS} observed events. D1, D2: forecast days 1 and 2. Global DT vs IFS uses the "
              "station-days of the LAM comparison"
              + (" (AROME events: without 22 June 2026, not in the IFS table)" if exp == "heatwaveSummer26" else "")
-             + ". WOW stations excluded.", fontsize=8, color="0.25", va="bottom")
+             + (". Coastal stations included" + ("; WOW stations included for Min T < −5 °C." if exp == "202411" else ".") if OPTIONS["all_stations"]
+                else ". WOW stations excluded."), fontsize=8, color="0.25", va="bottom")
     f = out / f"lam_summary_{exp}.png"
     fig.savefig(f, dpi=170, facecolor="white")
     plt.close(fig)
@@ -222,7 +253,8 @@ def bias(out):
                  fontsize=13, fontweight="bold", x=0.02, ha="left", y=0.995, va="top")
     fig.text(0.02, 0.005, "In °C, m/s or mm: a percentage is not defined for a quantity whose target is zero. IFS and Global DT (GDT) use the "
              "stations and dates of the LAM; in the long runs the IFS values are those of the HARMONIE-AROME sample.\n"
-             "2 m temperature is lapse-rate corrected to the station height. Daily values from hourly data unless stated.",
+             "2 m temperature is lapse-rate corrected to the station height. Daily values from hourly data unless stated."
+             + (" Coastal stations included; WOW stations in November 2024 for Min T." if OPTIONS["all_stations"] else ""),
              fontsize=8, color="0.25", va="bottom")
     f = out / "lam_summary_bias.png"
     fig.savefig(f, dpi=170, facecolor="white")
@@ -232,10 +264,8 @@ def bias(out):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", default="results/lam_vs_gdt_summary")
-    a = ap.parse_args()
-    out = REPO / a.out
-    out.mkdir(parents=True, exist_ok=True)
+    add_arguments(ap)
+    out = output_folder(ap.parse_args())
     for e in EXPERIMENTS:
         scorecard(e, out)
     bias(out)
