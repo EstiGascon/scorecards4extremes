@@ -9,7 +9,7 @@ workflow, but some features depend on ECMWF-internal services — see
 
 ## Requirements
 
-- **Python ≥ 3.10**
+- **Python ≥ 3.11**
 - **ecCodes** system library (for GRIB reading)
 - **PROJ ≥ 9** and **GEOS** libraries (for Cartopy / Shapely)
 - **Metview** binary (for point extraction, Step 3)
@@ -145,24 +145,20 @@ internal services or packages:
 
 | Feature | Requires | Alternative for external users |
 |---------|----------|-------------------------------|
-| `source: quaver` forecast data | Quaver/MARS ECMWF service | Use `source: local_grib` with GRIB files obtained via any means (e.g. CDS, own NWP model) |
-| `observation_source: quaver` | STVL ECMWF observation database | Use `observation_source: local_gpt` with Geopoints files converted from your own obs data |
+| `source: mars` and `source: quaver` forecast data | MARS (ECMWF) | Use `source: local_grib` with GRIB files obtained via any means (e.g. CDS, own NWP model) |
+| `observation_source: stvl` and `quaver` | STVL ECMWF observation database | Use `observation_source: local_gpt` with Geopoints files converted from your own obs data |
 | `threshold.method: local_obs_climatology` | Pre-built climatology files from STVL (obs climatology builder requires STVL access) | Use `threshold.method: dataset_climatology` — computes the percentile directly from the observations in your verification dataset; no external files needed |
-| `threshold.method: station_climatology` | STVL (1980–2009 baseline) | Use `dataset_climatology` or `fixed` |
 | `scripts/extract_tp24_obs.py` obs builder | `vtb` (ECMWF-internal Python package) | Not available externally; obtain tp24 obs via ERA5 CDS or national networks in Geopoints format |
 
 For the standard external workflow use:
 ```yaml
 read_data:
   forecast_model1:
-    source: local_grib
-    ...
+    source: local_grib        # and the other keys, see config_example.yaml
   forecast_model2:
-    source: local_grib
-    ...
+    source: local_grib        # and the other keys, see config_example.yaml
   observation_source: local_gpt
 
 threshold:
-  method: dataset_climatology
-  ...
+  method: dataset_climatology        # and the other keys, see config_example.yaml
 ```

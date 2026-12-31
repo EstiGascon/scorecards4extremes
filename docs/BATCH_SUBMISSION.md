@@ -1,6 +1,6 @@
 # Batch Job Submission
 
-> For the full submission reference see [USER_GUIDE.md § 13](USER_GUIDE.md#13-batch-submission-on-ecmwf-hpc) and [COMPUTING.md](COMPUTING.md).
+> For the full submission reference see [USER_GUIDE.md § 15](USER_GUIDE.md#15-batch-submission-on-ecmwf-hpc) and [COMPUTING.md](COMPUTING.md).
 
 ## Quick start
 
@@ -37,7 +37,7 @@ For full verification periods always use `sbatch`.
 
 If a job is killed before completion:
 - **Extraction**: per-date progress is cached in `_tmp/`. Resubmit and already-extracted dates are skipped automatically.
-- **Scoring**: set `skip_scoring_if_exists: true` in the config to skip if score CSVs already exist.
+- **Scoring**: set `skip_scoring_if_exists: true` in the config to use the saved scores of the seasons and terrain classes that are finished.
 
 ## Checking memory usage after a job
 
