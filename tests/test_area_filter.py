@@ -24,3 +24,17 @@ def test_europe_subset_of_nh_extratropics_rows():
     df = pd.DataFrame({"lat": [50.0, 50.0, 30.0, 10.0], "lon": [10.0, -100.0, 20.0, 10.0]})
     out = flt.apply_area_filter(df, "europe")
     assert list(out.index) == [0, 2]
+
+
+def test_box_and_include_exclude_partition():
+    df = pd.DataFrame({"lat": [50.0, 50.0, 40.0, 75.0, 22.0, 50.0],
+                       "lon": [10.0, -100.0, 100.0, 20.0, 30.0, 50.0]})
+    eu = flt.apply_area_filter(df, "europe")
+    na = flt.apply_area_filter(df, [90, -180, 20, -50])
+    asia = flt.apply_area_filter(df, {"include": [[90, 50, 20, 180]], "exclude": ["europe"]})
+    rest = flt.apply_area_filter(df, {"include": ["nh_extratropics"],
+                                      "exclude": ["europe", [90, -180, 20, -50], [90, 50, 20, 180]]})
+    assert list(eu.index) == [0, 5] and list(na.index) == [1]
+    assert list(asia.index) == [2] and list(rest.index) == [3, 4]
+    spec = cfg("nh_extratropics", {"include": [[90, 50, 20, 180]], "exclude": ["europe"]})
+    assert flt.area_filter_needed(spec) == spec["filter"]["area"]

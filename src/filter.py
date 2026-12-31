@@ -31,20 +31,55 @@ NAMED_AREAS = {
 }
 
 
+def _boxes(area):
+    """[N, W, S, E] boxes of an area spec: a NAMED_AREAS name or a single box."""
+    if isinstance(area, str):
+        return [NAMED_AREAS[area]] if area in NAMED_AREAS else None
+    if isinstance(area, (list, tuple)) and len(area) == 4 and all(isinstance(v, (int, float)) for v in area):
+        return [list(area)]
+    return None
+
+
+def _include_exclude(area):
+    """(include boxes, exclude boxes) of an area spec, or (None, None) if not understood.
+
+    An area spec is a NAMED_AREAS name, a box [N, W, S, E], or a mapping
+    {include: [name|box, ...], exclude: [name|box, ...]} -- stations inside any
+    include box and outside every exclude box (used for exact partitions, e.g.
+    NH extratropics minus Europe, North America and Asia).
+    """
+    if isinstance(area, dict):
+        inc, exc = [], []
+        for a in area.get('include') or []:
+            b = _boxes(a)
+            if b is None:
+                return None, None
+            inc += b
+        for a in area.get('exclude') or []:
+            b = _boxes(a)
+            if b is None:
+                return None, None
+            exc += b
+        return (inc or None), exc
+    b = _boxes(area)
+    return (b, []) if b else (None, None)
+
+
 def area_contains(outer, inner):
-    """True when NAMED_AREAS box `inner` lies inside box `outer` (names or [N, W, S, E])."""
-    box = lambda a: NAMED_AREAS.get(a) if isinstance(a, str) else a
-    o, i = box(outer), box(inner)
-    if o is None or i is None:
+    """True when every include box of area `inner` lies inside the box(es) of area `outer`."""
+    o, _ = _include_exclude(outer)
+    i, _ = _include_exclude(inner)
+    if not o or not i:
         return False
-    return i[0] <= o[0] and i[1] >= o[1] and i[2] >= o[2] and i[3] <= o[3]
+    inside = lambda b, c: b[0] <= c[0] and b[1] >= c[1] and b[2] >= c[2] and b[3] <= c[3]
+    return all(any(inside(b, c) for c in o) for b in i)
 
 
 def area_filter_needed(config):
     """filter.area to apply at scoring time, or None.
 
     Applied when the extraction was not limited to an area, or when filter.area is a
-    sub-box of extract_points.area (e.g. Europe scored on an NH-extratropics extraction).
+    sub-area of extract_points.area (e.g. Europe scored on an NH-extratropics extraction).
     """
     area = ((config or {}).get('filter') or {}).get('area')
     extracted = ((config or {}).get('extract_points') or {}).get('area')
@@ -55,16 +90,26 @@ def area_filter_needed(config):
     return None
 
 
-def apply_area_filter(data, area_name):
-    """Keep rows whose station lat/lon fall inside a NAMED_AREAS box. Unknown names pass through."""
-    if area_name not in NAMED_AREAS:
-        print(f"\n  Warning: Unknown area '{area_name}', skipping area filter")
+def _in_box(data, b):
+    n, w, s_, e = b
+    return (data['lat'] >= s_) & (data['lat'] <= n) & (data['lon'] >= w) & (data['lon'] <= e)
+
+
+def apply_area_filter(data, area):
+    """Keep rows whose station lat/lon fall inside the area (see _include_exclude).
+    Unknown areas pass through with a warning."""
+    inc, exc = _include_exclude(area)
+    if inc is None:
+        print(f"\n  Warning: Unknown area '{area}', skipping area filter")
         return data
-    lat_north, lon_west, lat_south, lon_east = NAMED_AREAS[area_name]
     before = len(data)
-    data = data[(data['lat'] >= lat_south) & (data['lat'] <= lat_north) &
-                (data['lon'] >= lon_west) & (data['lon'] <= lon_east)]
-    print(f"    Area filtering ({area_name}): {len(data):,} rows (removed {before - len(data):,})")
+    keep = _in_box(data, inc[0])
+    for b in inc[1:]:
+        keep |= _in_box(data, b)
+    for b in exc:
+        keep &= ~_in_box(data, b)
+    data = data[keep]
+    print(f"    Area filtering ({area}): {len(data):,} rows (removed {before - len(data):,})")
     return data
 
 

@@ -83,15 +83,21 @@ def _better_sign(score):
 def _plot_single_score_grid(spec, score, columns, pct, sig, nexc, limit, day, out_dir):
     """Publication-style grid for one score: rows = variables, columns = orography.
     Cells show only the % change of model 2 vs model 1; significant values are bold.
+    With spec["show_counts"], each cell also gives its number of observed events
+    (nexc, one per entry of `columns`).
     Colour: blue = model 2 better (lower error / higher skill)."""
     labels = list(dict.fromkeys(c["label"] for c in columns))
     orogs = list(dict.fromkeys(c["orog"] for c in columns))
     n_r, n_c = len(labels), len(orogs)
     P = np.full((n_r, n_c), np.nan)
     S = np.zeros((n_r, n_c), bool)
+    N = np.full((n_r, n_c), np.nan)
+    show_n = bool(spec.get("show_counts")) and nexc is not None
     for k, c in enumerate(columns):
         i, j = labels.index(c["label"]), orogs.index(c["orog"])
         P[i, j], S[i, j] = pct[k], sig[k]
+        if show_n:
+            N[i, j] = nexc[k]
 
     error_score = _better_sign(score) < 0
     cmap = CMAP.reversed() if error_score else CMAP   # scorecard palette; blue = better
@@ -112,8 +118,12 @@ def _plot_single_score_grid(spec, score, columns, pct, sig, nexc, limit, day, ou
                 ax.text(j, i, "–", ha="center", va="center", fontsize=16, color="0.5")
                 continue
             dark = abs(np.clip(v, -limit, limit)) > 0.55 * limit
-            ax.text(j, i, f"{v:+.1f}".replace("-", "\u2212"), ha="center", va="center", fontsize=17,
-                    fontweight="bold", color="white" if dark else "black")
+            has_n = show_n and not np.isnan(N[i, j])
+            ax.text(j, i - (0.1 if has_n else 0), f"{v:+.1f}".replace("-", "\u2212"), ha="center",
+                    va="center", fontsize=17, fontweight="bold", color="white" if dark else "black")
+            if has_n:
+                ax.text(j, i + 0.26, f"n = {int(N[i, j]):,}", ha="center", va="center", fontsize=11,
+                        color="white" if dark else "0.15")
     ax.set_xticks(np.arange(n_c)); ax.set_xticklabels([o.capitalize() for o in orogs], fontsize=15)
     ax.set_yticks(np.arange(n_r)); ax.set_yticklabels(labels, fontsize=15)
     ax.xaxis.tick_top()

@@ -233,7 +233,7 @@ def _area_title_suffix(config):
         or (config.get('extract_points', {}) or {}).get('area')
     if not area:
         return ''
-    if isinstance(area, (list, tuple)):
+    if not isinstance(area, str):
         return ' — custom area'
     return f" — {_AREA_DISPLAY_NAMES.get(area, str(area))}"
 
