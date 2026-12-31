@@ -1,2 +1,3 @@
 # 2026-12-31T11:49:23Z LAM/HARP sets with 6-hourly data scored again on complete days (no extraction); results in /ec/vol/destine2/scorecards4extremes/results_lam_complete_days
 34328167 48 configs of configs/_rescoring_lam_complete_days in one job
+34328739 LAM summary figures and slides with the corrected sets (plot_lam_summary.py, plot_chain_slides.py, make_lam_results_pptx.py --corrected)

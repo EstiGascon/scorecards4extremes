@@ -23,7 +23,10 @@ With --all-stations the results of make_lam_allstations.py are used: coastal sta
 variables, and the WOW citizen stations for Min T < -5 °C of November 2024. WOW is not used for wind: it
 measures less than half of the wind of the standard stations nearby (OPTIONS['wow_wind'] selects those results).
 
-Usage: python scripts/plot_lam_summary.py [--all-stations] [--out results/lam_vs_gdt_summary[_allstations]]
+With --corrected FOLDER the sets found in FOLDER replace those of results/ (for example the 6-hourly sets
+scored again on complete days, make_lam_rescoring_complete_days.py).
+
+Usage: python scripts/plot_lam_summary.py [--all-stations] [--corrected FOLDER] [--out results/lam_vs_gdt_summary[_allstations]]
 """
 import argparse
 import sys
@@ -73,6 +76,7 @@ BIAS_ROWS = {  # config label per experiment -> row label
 
 
 OPTIONS = {"all_stations": False,           # set by --all-stations
+           "corrected": None,              # set by --corrected: folder with newer results of some of the sets
            "wow_wind": False}               # 10 m wind with the WOW stations, only to show their effect
 OUT = "results/lam_vs_gdt_summary"
 
@@ -84,12 +88,16 @@ def has_wow(exp, cfg):
 
 def add_arguments(ap):
     ap.add_argument("--all-stations", action="store_true", help="results with the coastal and WOW stations (make_lam_allstations.py)")
+    ap.add_argument("--corrected", type=Path, help="folder with newer results; used for the sets it contains, the others are read from results/")
     ap.add_argument("--out", help=f"default {OUT}, or {OUT}_allstations")
 
 
 def output_folder(args):
     """Apply the options of add_arguments; returns the output folder."""
     OPTIONS["all_stations"] = args.all_stations
+    OPTIONS["corrected"] = args.corrected
+    if args.corrected and not (args.corrected.is_dir() and args.out):
+        raise SystemExit("--corrected needs an existing folder, and --out so that the earlier figures are kept")
     out = REPO / (args.out or OUT + ("_allstations" if args.all_stations else ""))
     out.mkdir(parents=True, exist_ok=True)
     return out
@@ -104,6 +112,8 @@ def result_dir(exp, cfg, step, model, all_stations=None):
     if OPTIONS["all_stations"] if all_stations is None else all_stations:
         if not cfg.startswith("mx10ff") or has_wow(exp, cfg):          # the other wind results already have the coastal stations
             name += "_allstations"
+    if OPTIONS["corrected"] and (OPTIONS["corrected"] / name).is_dir():
+        return OPTIONS["corrected"] / name
     return REPO / "results" / name
 
 
