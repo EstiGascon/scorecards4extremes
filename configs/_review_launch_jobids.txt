@@ -8,3 +8,4 @@ IMPACT 34315725 group 1 (day 3 of existing extractions scored again, output in t
 IMPACT 34315727 group 2 (day 3 of existing extractions scored again, output in the scratchpad)
 IMPACT 34315731 group 3 (day 3 of existing extractions scored again, output in the scratchpad)
 IMPACT 34315733 group 4 (day 3 of existing extractions scored again, output in the scratchpad)
+CHECK 34327755 all 140 LAM/HARP sets scored with the corrected code (output in the scratchpad)
