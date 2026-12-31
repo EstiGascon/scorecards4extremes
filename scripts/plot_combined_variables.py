@@ -41,7 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 import plot  # noqa: E402
 
-# Skill-score palette from plot.create_smooth_multicolumn_heatmap (red = worse, blue = better).
+# Skill-score palette from src/plot.py (red = worse, blue = better).
 _PALETTE = [
     "#aa0000", "#b2210e", "#b9341c", "#c14329", "#c85235", "#cf6043",
     "#d56d4f", "#db7a5d", "#e1876a", "#e69478", "#eba086", "#f0ad94",
@@ -65,19 +65,12 @@ def _csv_path(cfg, orog):
 
 
 def _pct_diff(score, fc1, fc2):
-    """Same formulas as plot.create_smooth_multicolumn_heatmap."""
-    if score in plot._SIGNED_SCORES:
-        return float(plot._signed_pct(score, [fc1], [fc2])[0])
-    if score in plot._ERROR_SCORES or score in plot._BOUNDED_ERROR_SCORES or score in plot._HIGHER_IS_BETTER_SCORES:
-        return (fc2 - fc1) / fc1 * 100 if fc1 else np.nan
-    return (fc2 - fc1) / (1 - fc1) * 100 if fc1 != 1 else np.nan
+    return float(plot.percentage_difference(score, fc1, fc2))
 
 
 def _better_sign(score):
     """+1 if a positive % means model 2 is better, -1 if a negative % does."""
-    if score in plot._ERROR_SCORES or score in plot._BOUNDED_ERROR_SCORES:
-        return -1
-    return 1
+    return -1 if plot.lower_is_better(score) else 1
 
 
 def _plot_single_score_grid(spec, score, columns, pct, sig, nexc, limit, day, out_dir):

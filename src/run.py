@@ -338,11 +338,7 @@ def run_region(config):
     results = verify(config, paths, preprocess_settings, model_names)
     output_dir = Path(config['save']['output_directory'])
     save.save_observation_counts(results, output_dir, config)
-    if len(results) > 1:
-        plot.run_step9(config, results, results[0]['threshold_value'], output_dir, model_names, season=None)
-    else:
-        plot.run_step9(config, results[0], results[0]['threshold_value'], output_dir, model_names,
-                       results[0]['season'])
+    plot.run_step9(config, results, output_dir, model_names)
     print(f"\n✓ Results saved to: {output_dir}")
 
 
