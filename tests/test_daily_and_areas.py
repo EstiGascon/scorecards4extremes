@@ -81,6 +81,9 @@ def test_filters_that_cannot_be_applied_are_errors():
 def test_quality_control_checks_members():
     data = pd.DataFrame({'obs_value': [5., 999., 5.], 'fc1_member_0': [5., 5., -999.]})
     assert filters.quality_control(data, '10ff', {}).index.tolist() == [0]
+    wind = pd.DataFrame({'obs_value': [49., 60.], 'fc1_value': [5., 5.]})
+    assert filters.quality_control(wind, 'mx10ff', {}).index.tolist() == [0]
+    assert filters.quality_control(wind, 'mx10ff', {'max_valid_wind_speed': 100.}).index.tolist() == [0, 1]
     rain = pd.DataFrame({'obs_value': [5., -1., 5.], 'fc1_member_0': [5., 5., -0.01]})
     assert filters.quality_control(rain, 'tp24', {}).index.tolist() == [0, 2]
 

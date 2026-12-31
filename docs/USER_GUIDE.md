@@ -226,7 +226,7 @@ filter:
   min_valid_temperature: -60.0   # °C
   max_valid_temperature:  60.0
   min_valid_wind_speed: 0.0      # m/s
-  max_valid_wind_speed: 100.0
+  max_valid_wind_speed: 50.0
   max_valid_precipitation: 800.0 # mm
 
 # ── STEP 5: Threshold ──────────────────────────────────────────────────────
@@ -1644,11 +1644,13 @@ Values outside physical limits (missing-value codes, sensor errors) are removed.
 | Variables | Limits (default) | Options | Checked |
 |---|---|---|---|
 | `2t`, `mx2t`, `mn2t` | −60 to 60 °C | `min_valid_temperature`, `max_valid_temperature` | observations and forecasts |
-| `10ff`, `mx10ff` | 0 to 100 m/s | `min_valid_wind_speed`, `max_valid_wind_speed` | observations and forecasts |
+| `10ff`, `mx10ff` | 0 to 50 m/s | `min_valid_wind_speed`, `max_valid_wind_speed` | observations and forecasts |
 | `tp24` | ≥ 0, no upper limit | `max_valid_precipitation` | observations |
 
-The limits only remove impossible values; an observation of 70 m/s at a low station is probably an
-error and is not detected. No statistical outlier test is made, because it would remove the real extremes that
+The limit of the wind speed is a compromise. Observed values above 50 m/s are nearly always errors (in one year of
+6-hourly observations in Europe there were 870, at stations where the forecasts gave about 2 m/s) and a few of them
+change the squared errors of the tail. Use a higher limit to verify intense tropical cyclones. Errors below the
+limits are not detected. No statistical outlier test is made, because it would remove the real extremes that
 are verified.
 
 ---
