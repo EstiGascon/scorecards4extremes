@@ -243,7 +243,7 @@ threshold:
     last_year: 2024
     min_availability_pct: 65
     # max_match_dist: 0.1          # degrees between the station and that of the climatology
-    # min_threshold: 0.1           # rows with a lower percentile are not verified (default 0.1 mm for tp)
+    # min_threshold: 1.0           # rows with a lower percentile are not verified (default 1 mm for tp)
     # allow_missing_months: false  # true = leave out the months without a climatology file
 
 # ── STEP 6: Scores ─────────────────────────────────────────────────────────
@@ -1314,9 +1314,10 @@ This method uses **monthly** climatology files (one per calendar month) allowing
 - The month is that of the verified day: a 24 h total or a day that ends at 00 UTC on 1 February belongs to
   January. The threshold is assigned to the daily values.
 - A month without a climatology file is an error, unless `allow_missing_months: true` leaves its cases out.
-- **`min_threshold`** (default 0.1 mm for `tp`): cases whose percentile is lower are not verified. At stations that are
+- **`min_threshold`** (default 1 mm for `tp`): cases whose percentile is lower are not verified. At stations that are
   dry on more days than the percentile (for example p99 in a month with rain on less than 1% of the days), the
-  percentile is 0 mm and every dry day would count as an event. The log gives the number of cases left out.
+  percentile is 0 mm and every dry day would count as an event. Heavy precipitation at these stations is therefore not
+  verified either. The log gives the number of cases left out; [SCIENCE.md](SCIENCE.md) explains the choice.
 - Stations without a climatology within `max_match_dist` (default 0.1°) are not verified.
 - Thresholds are rounded to 32-bit precision, that of the stored observations and forecasts, so
   values equal to T (e.g. −4.1 °C) count as events.

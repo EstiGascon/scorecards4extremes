@@ -16,7 +16,7 @@ updated automatically: calculate the scores again (`skip_scoring_if_exists: fals
   of the forecast day is used. *Affects `tp24` runs with 6-hourly steps.*
 - **Incomplete days.** Daily values of temperature and wind made from days without all their steps are not used
   (`filter.require_complete_days: false` keeps them).
-- **Precipitation thresholds of 0 mm.** Station-months whose percentile is below 0.1 mm are not verified
+- **Precipitation thresholds of 0 mm.** Station-months whose percentile is below 1 mm are not verified
   (`threshold.local_obs_climatology.min_threshold`). In them every dry day counted as an extreme event.
 - **Month of the threshold.** It is the month of the verified day; a value valid at 00 UTC on the first day of a month
   belongs to the previous month.

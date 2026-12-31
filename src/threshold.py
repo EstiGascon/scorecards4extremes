@@ -181,8 +181,8 @@ def _load_clim_file_for_month(clim_dir, param, window_days, month, n_years, firs
     return _parse_geo_ncols(fpath)
 
 
-# Smallest percentile (mm) accepted as threshold for precipitation: the smallest measurable amount.
-MIN_PRECIPITATION_THRESHOLD = 0.1
+# Smallest percentile (mm) accepted as threshold for precipitation: the usual definition of a wet day.
+MIN_PRECIPITATION_THRESHOLD = 1.0
 
 
 def _allow_missing_months(cfg):
@@ -269,7 +269,7 @@ def _compute_local_obs_climatology_threshold(config, data):
       min_availability_pct : minimum data availability % used when generating files (e.g. 65)
       percentile      : which percentile to use as threshold (e.g. 99)
       max_match_dist  : max lat/lon distance (degrees) for station matching (default 0.1)
-      min_threshold   : rows whose percentile is lower are not verified (default 0.1 mm for tp)
+      min_threshold   : rows whose percentile is lower are not verified (default 1 mm for tp)
       allow_missing_months : leave out rows of months without a climatology file instead of stopping
 
     Station matching is done by nearest lat/lon (within max_match_dist) because the
@@ -364,7 +364,8 @@ def _compute_local_obs_climatology_threshold(config, data):
     threshold_vals = threshold_vals.astype(np.float32).astype(np.float64)
 
     # Precipitation: at dry stations and seasons the percentile is 0 mm and every dry day would be
-    # an "extreme event" (obs = 0 >= 0). Those rows have no threshold and are not verified.
+    # an "extreme event" (obs = 0 >= 0). Rows with a percentile below that of a wet day (1 mm) have
+    # no threshold and are not verified (docs/SCIENCE.md, section 2).
     min_threshold = cfg.get('min_threshold', MIN_PRECIPITATION_THRESHOLD if param.startswith('tp') else None)
     if min_threshold is not None:
         too_low = threshold_vals < min_threshold - 1e-6

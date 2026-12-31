@@ -90,7 +90,7 @@ threshold:
     last_year: 2024
     min_availability_pct: 65
     max_match_dist: 0.1      # degrees lat/lon
-    min_threshold: 0.1       # default 0.1 mm for tp, none for other variables
+    min_threshold: 1.0       # default 1 mm for tp, none for other variables
     allow_missing_months: false  # true: leave out the months without a file instead of stopping
 ```
 

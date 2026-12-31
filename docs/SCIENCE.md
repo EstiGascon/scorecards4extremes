@@ -73,7 +73,18 @@ period; the files of this repository cover 2005–2024.
 
 **Precipitation in dry months.** Where a station has precipitation on less than $1 - p$ of the days
 of a month, $T_s^{(m)}$ is 0 mm and every dry day would count as an event. Station-months whose threshold is
-below 0.1 mm are therefore not verified (`local_obs_climatology.min_threshold`).
+below 1 mm are therefore not verified (`local_obs_climatology.min_threshold`).
+
+- *Basis.* Pooling stations relies on percentile events being about equally frequent everywhere (Magnusson et al.
+  2014); pooling samples with different event frequencies inflates scores such as ETS (Hamill & Juras 2006). SEEPS
+  also leaves out dry climates, with a stricter criterion: stations where more than 85% of the days of the month are
+  dry (Rodwell et al. 2010).
+- *Value.* 1 mm per day is a common definition of a wet day (Schär et al. 2016). It is a choice of this tool, not a
+  value taken from a verification standard.
+- *Sensitivity.* In one comparison of deterministic forecasts (p99, day 3, May–November 2026), ETS of the reference
+  was 0.63 in Europe without a minimum, 0.120 with 0.1 mm and 0.119 with 1 mm; the results in the northern
+  extratropics and the tropics were similar. The minimum of 1 mm left out 3–4% of the cases.
+- *Limitation.* The precipitation that does occur in these station-months, which can be heavy, is not verified.
 
 ### Alternative threshold methods
 
@@ -545,6 +556,12 @@ the cells would be marked if there were no difference between the models.
 - **Stephenson, D. B., Casati, B., Ferro, C. A. T. & Wilson, C. A.** (2008). The extreme dependency score: a non-vanishing measure for forecasts of rare events. *Meteorological Applications*, 15(1), 41–50. https://doi.org/10.1002/met.53
 
 - **Rodwell, M. J., Richardson, D. S., Hewson, T. D. & Haiden, T.** (2010). A new equitable score suitable for verifying precipitation in numerical weather prediction. *Quarterly Journal of the Royal Meteorological Society*, 136(650), 1344–1363. https://doi.org/10.1002/qj.656
+
+- **Hamill, T. M. & Juras, J.** (2006). Measuring forecast skill: is it real skill or is it the varying climatology? *Quarterly Journal of the Royal Meteorological Society*, 132, 2905–2923. https://doi.org/10.1256/qj.06.25
+
+- **Magnusson, L., Haiden, T. & Richardson, D.** (2014). Verification of extreme weather events: Discrete predictands. *ECMWF Technical Memorandum*, 731.
+
+- **Schär, C. et al.** (2016). Percentile indices for assessing changes in heavy precipitation events. *Climatic Change*, 137, 201–216. https://doi.org/10.1007/s10584-016-1669-2
 
 - **Murphy, A. H.** (1973). A new vector partition of the probability score. *Journal of Applied Meteorology*, 12(4), 595–600.
 
