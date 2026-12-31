@@ -89,3 +89,4 @@ submit_job_*.sh
 obs_clim_local/out_mx10ff_*
 diag_ens_*.out
 diag_ens_*.err
+score_folder_*.out

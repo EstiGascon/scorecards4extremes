@@ -1,0 +1,7 @@
+# 2026-12-31T11:36:16Z scoring of ensemble mx2t fixed-threshold sets again on daily maxima (no extraction), commit 698feb8; results in /ec/vol/destine2/scorecards4extremes/results_mx2t_ens_fixed_daily
+34326244 config_mx2t_ens_quaver_fixed30_aifsvsifs_JJA2026_europe_daily.yaml
+34326245 config_mx2t_ens_quaver_fixed35_aifsvsifs_JA2026_europe_daily.yaml
+34326246 config_mx2t_ens_quaver_fixed35_aifsvsifs_JJA2026_europe_daily.yaml
+34326248 config_mx2t_ens_quaver_fixed35_aifsvsifs_JJA2026_nhextrop_daily.yaml
+34326249 config_mx2t_ens_quaver_fixed38_aifsvsifs_JJA2026_europe_daily.yaml
+34326250 config_mx2t_ens_quaver_fixed38_aifsvsifs_JJA2026_nhextrop_daily.yaml
