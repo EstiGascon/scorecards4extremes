@@ -92,7 +92,11 @@ def step_table(config, date, step, valid_time, stations, fc1, fc2, fields, box=N
         keep &= (lat >= south) & (lat <= north) & (lon >= west) & (lon <= east)
 
     settings = config.get('preprocess') or {}
-    correct = ensemble and temperature and settings.get('lapse_rate_correction', True)
+    lapse_rate = temperature and settings.get('lapse_rate_correction', True)
+    if lapse_rate and n and not np.isfinite(obs_height).any():
+        raise ValueError("No station has a height, which preprocess.lapse_rate_correction needs. Add the elevation "
+                         "to the observation files, or set the option to false.")
+    correct = ensemble and lapse_rate                   # deterministic: applied by filter.py
     values = {}
     for number, forecast in ((1, fc1), (2, fc2)):
         name = f'fc{number}'

@@ -1,0 +1,6 @@
+# 2026-12-31T09:51:00Z Review branch: comparison of the old and new extraction code (one date each, output in the scratchpad)
+CASE 34314659 old e2t
+CASE 34314661 old e10
+CASE 34314663 new e2t
+CASE 34314664 new e10
+CASE 34314665 q qetp

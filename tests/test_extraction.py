@@ -1,6 +1,7 @@
 """Extraction: the cache of finished dates, the table of a step, retrieved files and chunks.
 
-No Metview, VTB or MARS is needed: the retrieval is replaced by small functions.
+No VTB or MARS is needed: the retrieval is replaced by small functions. Metview is used only by
+the test of the observation files, which is skipped without it.
 """
 import copy
 import json
@@ -212,6 +213,56 @@ def test_lapse_rate_in_ensemble_mode(tmp_path):
     assert df['fc1_member_1'][0] == pytest.approx(280 - 273.15 + 6.5)
     assert df['fc2_member_1'][0] == pytest.approx(280 - 273.15)
     assert df['forecast_day'].tolist() == [2] and df['sdfor'].isna().all()
+
+
+@pytest.mark.parametrize('mode', ['deterministic', 'ensemble'])
+def test_lapse_rate_needs_station_heights(tmp_path, mode):
+    c = config(tmp_path, variable='2t', mode=mode)
+    key = 'value' if mode == 'deterministic' else 'member_1'
+    args = ([10.], {key: [10.]}, {key: [10.]}, {'fc1_height': [100.], 'fc2_height': [100.]})
+    with pytest.raises(ValueError, match='No station has a height'):
+        step(c, *args, obs_height=np.nan)
+    c['preprocess'] = {'lapse_rate_correction': False}
+    assert len(step(c, *args, obs_height=np.nan)) == 1
+
+
+NCOLS = '#GEO\n#FORMAT NCOLS\n#COLUMNS\n{}\n#DATA\n{}\n'
+OBSERVATION_FILES = {
+    'documented': (NCOLS.format('stnid latitude longitude level date time elevation value_0',
+                                '11035 48.2 16.3667 0 20240101 0 198 269.65\n'
+                                '03772 51.4667 -0.45 0 20240101 0 25 275.25'), ['03772', '11035'], [25, 198]),
+    'without ids': (NCOLS.format('latitude longitude elevation value_0',
+                                 '48.2 16.3667 198 269.65\n51.4667 -0.45 25 275.25'),
+                    ['51.467_-0.450', '48.200_16.367'], [25, 198]),
+    'traditional': ('#GEO\nPARAMETER = 2t\n#lat long level date time value\n#DATA\n'
+                    '48.2 16.3667 198 20240101 0 269.65\n51.4667 -0.45 25 20240101 0 275.25\n',
+                    ['51.467_-0.450', '48.200_16.367'], [25, 198]),
+    'without heights': (NCOLS.format('stnid latitude longitude value_0',
+                                     '11035 48.2 16.3667 269.65\n03772 51.4667 -0.45 275.25'),
+                        ['03772', '11035'], [np.nan, np.nan]),
+}
+
+
+@pytest.mark.parametrize('name', OBSERVATION_FILES)
+def test_observation_files(tmp_path, name):
+    pytest.importorskip('metview', exc_type=Exception)
+    import extract_points
+    text, ids, heights = OBSERVATION_FILES[name]
+    path = tmp_path / '2t_obs_2024010100.geo'
+    path.write_text(text)
+    _, stations = extract_points.read_stations(path)
+    assert stations['station_id'].tolist() == ids
+    np.testing.assert_allclose(stations['obs_height'], heights)
+    np.testing.assert_allclose(stations['obs_value'], [275.25, 269.65], atol=1e-3)
+
+
+def test_a_malformed_observation_file_is_named(tmp_path):
+    pytest.importorskip('metview', exc_type=Exception)
+    import extract_points
+    path = tmp_path / '2t_obs_2024010100.geo'
+    path.write_text('#GEO\nFORMAT XYV\n#DATA\nlat lon height value\n48.2 16.4 198 -3.5\n')
+    with pytest.raises(ValueError, match='2t_obs_2024010100.geo cannot be read'):
+        extract_points.read_stations(path)
 
 
 def test_precipitation_units(tmp_path):

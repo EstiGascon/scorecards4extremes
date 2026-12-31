@@ -77,24 +77,27 @@ def observation_file(folder, variable, valid):
 
 def read_stations(path):
     """Observations of a Geopoints file: (Metview object, DataFrame of step_table)."""
-    obs = mv.remove_duplicates(mv.read(str(path)))
-    lat, lon = np.asarray(mv.latitudes(obs), dtype=float), np.asarray(mv.longitudes(obs), dtype=float)
-    heights = []
-    for get in (mv.elevations, mv.levels):          # simple formats have the height as level
-        try:
-            h = np.asarray(get(obs), dtype=float)
-        except Exception:
-            continue
-        heights.append(np.where((h > -500) & (h < 9000), h, np.nan))
-    height = next((h for h in heights if h.size == lat.size and np.isfinite(h).any()), np.full(lat.size, np.nan))
     try:
-        ids = [str(i).strip() for i in mv.stnids(obs)]
-    except Exception:
-        ids = []
-    if len(ids) != lat.size or not all(i and i != '?' for i in ids):
+        obs = mv.remove_duplicates(mv.read(str(path)))
+        lat, lon, value = (np.asarray(get(obs), dtype=float) for get in (mv.latitudes, mv.longitudes, mv.values))
+    except Exception as e:
+        raise ValueError(f"{path} cannot be read as a Geopoints file; the format is described in "
+                         f"docs/USER_GUIDE.md, section 14 ({e})") from e
+    # Metview returns 0 for a column that the file does not have, so the columns are checked first.
+    # The traditional format (lat, long, level, date, time, value) has the station height as level.
+    columns = obs.columns()
+    height = np.full(lat.size, np.nan)
+    if 'elevation' in columns:
+        height = np.asarray(mv.elevations(obs), dtype=float)
+    elif 'level' in columns:
+        level = np.asarray(mv.levels(obs), dtype=float)
+        height = level if np.any(level != 0) else height
+    height = np.where((height > -500) & (height < 9000), height, np.nan)
+    ids = ['' if i is None else str(i).strip() for i in mv.stnids(obs)]
+    if len(ids) != lat.size or any(i in ('', '?', 'None', 'nan') for i in ids):
         ids = [f'{a:.3f}_{b:.3f}' for a, b in zip(lat, lon)]
     return obs, pd.DataFrame({'station_id': ids, 'lat': lat, 'lon': lon, 'obs_height': height,
-                              'obs_value': np.asarray(mv.values(obs), dtype=float)})
+                              'obs_value': value})
 
 
 def static_fields(config):
