@@ -37,6 +37,48 @@ def daily_aggregation_method(variable):
     return 'mean'
 
 
+def step_frequency(config):
+    """Interval (h) between the forecast steps of a config, at most 24.
+
+    lead_time_frequency if set; otherwise the smallest interval of the explicit `steps`
+    (24 for a single step); otherwise 6.
+    """
+    if config.get('lead_time_frequency'):
+        return int(config['lead_time_frequency'])
+    if config.get('steps') and config.get('forecast_days') is None:
+        steps = sorted({int(s) for s in config['steps']})
+        gaps = [b - a for a, b in zip(steps, steps[1:])]
+        return min(gaps + [24])
+    return 6
+
+
+def forecast_day_of_step(step):
+    """Forecast day of a step (h): 1-24 h is day 1, 25-48 h is day 2, ... Works on arrays."""
+    return (step - 1) // 24 + 1
+
+
+def lead_time_days(lead_times):
+    """Forecast days selected by filter.lead_times (hours), or None when it is not set.
+
+    Daily values are verified, so a lead time selects its whole forecast day: 72 is day 3
+    (steps 49-72 h), whatever the step frequency.
+    """
+    if not lead_times:
+        return None
+    if not isinstance(lead_times, (list, tuple)):
+        lead_times = [lead_times]
+    return sorted({forecast_day_of_step(int(h)) for h in lead_times})
+
+
+def station_key(data):
+    """Integer label of the station of each row, from its position rounded to 0.001 degrees.
+
+    station_id is not used: in older local extractions it is the row number of the station in
+    each observation file, which changes from one date to the next.
+    """
+    return data[['lat', 'lon']].astype('float64').round(3).groupby(['lat', 'lon'], sort=False).ngroup()
+
+
 def compute_steps(config):
     """
     Derive the list of forecast lead-time steps (hours) a config needs.
@@ -53,7 +95,7 @@ def compute_steps(config):
 
     if 'forecast_days' in config and config['forecast_days'] is not None:
         forecast_days = config['forecast_days']
-        frequency = config.get('lead_time_frequency', 6)  # Default 6h
+        frequency = step_frequency(config)
 
         steps = []
         for day in forecast_days:

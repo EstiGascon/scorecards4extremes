@@ -21,7 +21,6 @@ selected data into a single plot.
 import argparse
 import re
 import sys
-from datetime import datetime
 from pathlib import Path
 
 import matplotlib.lines as mlines
@@ -37,6 +36,8 @@ _REPO = _DIAG.parent                               # repository root
 for _p in (_REPO, _REPO / "src", _DIAG, _HERE):
     sys.path.insert(0, str(_p))
 import _style
+from daily_aggregation import daily_values
+from filter import select_rows
 
 # ============================================================================
 # CONSTANTS
@@ -65,12 +66,7 @@ OROGRAPHY_RANGES = {
 }
 
 # Predefined geographic areas [North, West, South, East] — MUST mirror filter.py
-AREAS = {
-    "europe":          [68, -15, 27, 50],
-    "france":          [51.5, -5.5, 42.0, 8.5],
-    "nh_extratropics": [90, -180, 20, 180],
-    "tropics":         [20, -180, -20, 180],
-}
+from areas import NAMED_AREAS as AREAS  # noqa: E402
 
 
 # ============================================================================
@@ -202,39 +198,8 @@ def load_data(config: dict, fc1_name: str, fc2_name: str) -> pd.DataFrame:
 
 
 def aggregate_subdaily_to_daily(df: pd.DataFrame, config: dict) -> pd.DataFrame:
-    """Collapse sub-daily steps to one row per (lat, lon, date, forecast_day).
-
-    Mirrors the scorecard (src/run.py::_aggregate_to_daily_mean): value columns
-    are reduced with 'max' for mx2t, 'min' for mn2t and 'mean' otherwise, so the
-    QQ quantiles describe the daily statistic the scorecard scores rather than
-    each 6-hourly step. No-op when there is no 'step' column or only one step
-    per forecast day.
-    """
-    if df.empty or "step" not in df.columns:
-        return df
-    from utils import daily_aggregation_method
-    method = daily_aggregation_method(config.get("variable"))
-
-    df = df.copy()
-    df["forecast_day"] = ((df["step"] - 1) // 24).astype(int) + 1
-    group_cols = ["lat", "lon", "date", "forecast_day"]
-
-    val_cols = [c for c in ["obs_value", "fc1_value", "fc2_value",
-                            "fc1_value_uncorrected", "fc2_value_uncorrected"]
-                if c in df.columns]
-    meta_cols = [c for c in df.columns
-                 if c not in val_cols and c not in group_cols and c != "step"]
-
-    agg = {c: (c, method) for c in val_cols}
-    agg["step"] = ("step", "mean")
-    for c in meta_cols:
-        agg[c] = (c, "first")
-
-    out = df.groupby(group_cols, sort=False).agg(**agg).reset_index()
-    # Canonical midpoint step so any downstream valid-time logic matches the scorecard.
-    freq = int(config.get("lead_time_frequency", 6) or 6)
-    out["step"] = (out["forecast_day"] * 24 - (24 - freq) // 2).astype(int)
-    return out.reset_index(drop=True)
+    """One row per station, date and forecast day, with the daily values that the scorecards verify."""
+    return daily_values(df, config)[0]
 
 
 # ============================================================================
@@ -253,7 +218,7 @@ def apply_filters(
     end_date=None,
 ) -> pd.DataFrame:
     """
-    Apply sub-setting filters that mirror filter.py logic.
+    The rows verified by the scorecard (filter.select_rows), optionally limited further.
 
     Parameters
     ----------
@@ -267,41 +232,8 @@ def apply_filters(
     print(f"  Data size before filtering: {len(df):,} rows")
     df = df.copy()
 
-    # -- Geographic area -------------------------------------------------------
-    area_name = config.get("filter", {}).get("area")
-    if area_name:
-        if area_name in AREAS:
-            lat_north, lon_west, lat_south, lon_east = AREAS[area_name]
-            df = df[
-                (df["lat"] >= lat_south) & (df["lat"] <= lat_north) &
-                (df["lon"] >= lon_west) & (df["lon"] <= lon_east)
-            ]
-            print(f"  After area filter ({area_name}): {len(df):,} rows")
-        else:
-            print(f"  Warning: Unknown area '{area_name}', skipping area filter")
-
-    # -- Date range ----------------------------------------------------------
-    sd = start_date or config.get("start_date")
-    ed = end_date   or config.get("end_date")
-    if sd and ed:
-        sd_str = datetime.strptime(sd, "%Y-%m-%d").strftime("%Y%m%d")
-        ed_str = datetime.strptime(ed, "%Y-%m-%d").strftime("%Y%m%d")
-        df = df[
-            (df["date"].astype(str) >= sd_str) &
-            (df["date"].astype(str) <= ed_str)
-        ]
-        print(f"  After date filter  ({sd} → {ed}): {len(df):,} rows")
-
-    # -- Season --------------------------------------------------------------
-    if season:
-        months = SEASON_MONTHS.get(season.upper())
-        if months is None:
-            raise ValueError(
-                f"Unknown season '{season}'. Choose from: {list(SEASON_MONTHS)}"
-            )
-        df["_month"] = df["date"].astype(str).str[4:6].astype(int)
-        df = df[df["_month"].isin(months)].drop(columns=["_month"])
-        print(f"  After season filter ({season}): {len(df):,} rows")
+    period = {k: v for k, v in (("start_date", start_date), ("end_date", end_date)) if v}
+    df = select_rows(df, {**config, **period}, season, orog_type)
 
     # -- Lead time -----------------------------------------------------------
     if lead_time is not None:
@@ -318,68 +250,11 @@ def apply_filters(
             df = df[df["forecast_day"].isin(days)]
             print(f"  After forecast-day filter (day={days}): {len(df):,} rows")
 
-    # -- Orography -----------------------------------------------------------
-    if orog_type:
-        if "sdfor" not in df.columns:
-            print("  Warning: 'sdfor' column not found — skipping orography filter")
-        else:
-            bounds = OROGRAPHY_RANGES.get(orog_type.lower())
-            if bounds is None:
-                raise ValueError(
-                    f"Unknown orography type '{orog_type}'. "
-                    f"Choose from: {list(OROGRAPHY_RANGES)}"
-                )
-            lo, hi = bounds
-            df = df[(df["sdfor"] >= lo) & (df["sdfor"] < hi)]
-            print(
-                f"  After orography filter ({orog_type}, sdfor=[{lo}, {hi})): "
-                f"{len(df):,} rows"
-            )
-
     # -- NaN removal ---------------------------------------------------------
     before = len(df)
     df = df.dropna(subset=["obs_value", "fc1_value", "fc2_value"])
     if len(df) < before:
         print(f"  After NaN removal: {len(df):,} rows (dropped {before - len(df):,})")
-
-    # -- Quality control from config (mirrors filter.py) ---------------------
-    filter_cfg = config.get("filter", {})
-    variable = config.get("variable", "")
-
-    # Precipitation: remove obs above max_valid_precipitation
-    if variable == "tp24":
-        max_precip = filter_cfg.get("max_valid_precipitation", None)
-        if max_precip is not None:
-            before = len(df)
-            df = df[df["obs_value"] <= max_precip]
-            removed = before - len(df)
-            if removed:
-                print(
-                    f"  Precipitation QC (obs <= {max_precip} mm): "
-                    f"{len(df):,} rows (removed {removed:,} suspect obs)"
-                )
-
-    # Temperature: apply valid range filter
-    if variable == "2t":
-        min_temp = filter_cfg.get("min_valid_temperature", -80.0)
-        max_temp = filter_cfg.get("max_valid_temperature", 60.0)
-        before = len(df)
-        df = df[
-            (df["obs_value"] >= min_temp) & (df["obs_value"] <= max_temp)
-        ]
-        removed = before - len(df)
-        if removed:
-            print(
-                f"  Temperature QC ({min_temp}–{max_temp} °C): "
-                f"{len(df):,} rows (removed {removed:,})"
-            )
-
-    # NOTE: the Gaussian mean±N·std outlier ("sigma clip") step has been REMOVED
-    # from the pipeline entirely and is not applied here. For a heavy-tailed field
-    # like tp24 the mean±5σ cut removes a large share of the genuine extreme tail
-    # (e.g. obs p99.9 dropped from ~97mm to ~47mm in testing) — exactly the tail
-    # these QQ plots exist to show. The precipitation/temperature physical-validity
-    # caps above are kept; they only drop impossible sensor readings.
 
     if len(df) == 0:
         raise RuntimeError(

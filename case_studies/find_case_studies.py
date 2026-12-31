@@ -62,6 +62,8 @@ from case_studies.case_study_utils import (
     resolve_domain,
     aggregate_subdaily_to_daily,
 )
+from areas import NAMED_AREAS as AREAS  # noqa: E402  (src/ is on the path since case_study_utils)
+from filter import select_rows  # noqa: E402
 
 
 # ─── CLI ──────────────────────────────────────────────────────────────────────
@@ -153,42 +155,10 @@ OROG_RANGES = {
     "high": (120, 9999),
 }
 
-# Predefined geographic areas [North, West, South, East] — MUST mirror filter.py
-AREAS = {
-    "europe":          [68, -15, 27, 50],
-    "nh_extratropics": [90, -180, 20, 180],
-    "tropics":         [20, -180, -20, 180],
-    "north_america":   [85, -158, 10, -50],
-}
-
-
 def apply_filters(df: pd.DataFrame, season: str = None,
                   orog: str = None, config: dict = None) -> pd.DataFrame:
-    """Filter rows by area, season, and/or orography type."""
-    area_name = (config or {}).get("filter", {}).get("area")
-    if area_name:
-        if area_name in AREAS:
-            lat_north, lon_west, lat_south, lon_east = AREAS[area_name]
-            df = df[(df["lat"] >= lat_south) & (df["lat"] <= lat_north) &
-                    (df["lon"] >= lon_west) & (df["lon"] <= lon_east)]
-        else:
-            print(f"  Warning: Unknown area '{area_name}', skipping area filter")
-    if season and season in SEASON_MONTHS:
-        months = SEASON_MONTHS[season]
-        dates = df["date"].astype(str)
-        month_nums = dates.str[4:6].astype(int)
-        df = df[month_nums.isin(months)]
-    if orog and orog in OROG_RANGES:
-        # Use config orography ranges if available, else defaults
-        if config:
-            cfg_ranges = (config.get("filter", {})
-                          .get("orography_ranges", OROG_RANGES))
-        else:
-            cfg_ranges = OROG_RANGES
-        lo, hi = cfg_ranges.get(orog, OROG_RANGES[orog])
-        if "sdfor" in df.columns:
-            df = df[(df["sdfor"] >= lo) & (df["sdfor"] <= hi)]
-    return df
+    """The rows verified by the scorecard, for one season and terrain class (None for all)."""
+    return select_rows(df, config, season, orog)
 
 
 # ─── Core processing ───────────────────────────────────────────────────────────

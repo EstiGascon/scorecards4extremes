@@ -57,11 +57,7 @@ def main():
     df, _, _ = de.load_day(config, args.day)
     df = de.filter_data(df, config, season=args.season, orog=args.orog)
 
-    thr_method = config.get('threshold', {}).get('method', '')
-    lead_freq  = config.get('lead_time_frequency', 24)
-    if thr_method == 'local_obs_climatology' and lead_freq < 24:
-        print("  Aggregating sub-daily data to daily means ...")
-        df = de._aggregate_to_daily_mean_local(df, config)
+    df, _ = de.daily_values(df, config)
 
     obs = df['obs_value'].values.astype(np.float32)
     fc1 = df['fc1_value'].values.astype(np.float32)

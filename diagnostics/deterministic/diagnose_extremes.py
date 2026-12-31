@@ -62,7 +62,9 @@ for _p in (_REPO, _REPO / "src", _DIAG, _HERE):
     sys.path.insert(0, str(_p))
 import _style
 import det_scores
-from utils import daily_aggregation_method, physical_variable
+from daily_aggregation import daily_values, is_subdaily
+from filter import apply_lapse_rate_correction, select_rows
+from utils import physical_variable
 
 warnings.filterwarnings("ignore")
 
@@ -102,13 +104,6 @@ OROGRAPHY_RANGES = {
     "mid":     (40,  120),
     "complex": (120, 3000),
     "high":    (120, 3000),
-}
-
-# Predefined geographic areas [North, West, South, East] — MUST mirror filter.py
-AREAS = {
-    "europe":          [68, -15, 27, 50],
-    "nh_extratropics": [90, -180, 20, 180],
-    "tropics":         [20, -180, -20, 180],
 }
 
 # ============================================================================
@@ -204,10 +199,7 @@ def load_day(config, day):
 
 
 def filter_data(df, config, season=None, orog=None):
-    """Apply all filters exactly as filter.py / run.py does, so twMAE matches the heatmap CSV."""
-    from datetime import datetime
-
-    cfg = config.get("filter", {})
+    """The rows verified by the scorecard (filter.select_rows)."""
     var = config.get("variable", "")
 
     # ── Lapse-rate (height) correction, as filter.run_step4 does ──────────────
@@ -215,88 +207,11 @@ def filter_data(df, config, season=None, orog=None):
     if (physical_variable(var) == "2t" and pre.get("lapse_rate_correction", True)
             and "fc1_value_uncorrected" not in df.columns
             and {"obs_height", "fc1_height", "fc2_height"} <= set(df.columns)):
-        from filter import apply_lapse_rate_correction
         df = apply_lapse_rate_correction(df, pre.get("lapse_rate", -0.0065))
         print(f"  Lapse-rate correction ({pre.get('lapse_rate', -0.0065)} K/m) applied to both models")
 
-    # ── Geographic area ───────────────────────────────────────────────────────
-    area_name = cfg.get("area")
-    if area_name:
-        if area_name in AREAS:
-            lat_north, lon_west, lat_south, lon_east = AREAS[area_name]
-            before = len(df)
-            df = df[(df["lat"] >= lat_south) & (df["lat"] <= lat_north) &
-                    (df["lon"] >= lon_west) & (df["lon"] <= lon_east)]
-            print(f"  Area filter ({area_name}): {len(df):,} rows (removed {before - len(df):,})")
-        else:
-            print(f"  Warning: Unknown area '{area_name}', skipping area filter")
-
-    # ── Date range ────────────────────────────────────────────────────────────
-    sd = config.get("start_date", "")
-    ed = config.get("end_date",   "")
-    if sd and ed:
-        sd_str = datetime.strptime(sd, "%Y-%m-%d").strftime("%Y%m%d")
-        ed_str = datetime.strptime(ed, "%Y-%m-%d").strftime("%Y%m%d")
-        df = df[(df["date"].astype(str) >= sd_str) &
-                (df["date"].astype(str) <= ed_str)]
-
-    # ── Season ────────────────────────────────────────────────────────────────
-    if season:
-        months = SEASON_MONTHS[season.upper()]
-        df = df[df["date"].astype(str).str[4:6].astype(int).isin(months)]
-        print(f"  Season filter ({season}): {len(df):,} rows")
-
-    # ── Orography ─────────────────────────────────────────────────────────────
-    if orog and "sdfor" in df.columns:
-        orog_ranges = cfg.get("orography_ranges",
-                              {"flat": [0, 40], "hilly": [40, 120], "complex": [120, 3000]})
-        if orog.lower() in orog_ranges:
-            lo, hi = orog_ranges[orog.lower()]
-        else:
-            lo, hi = OROGRAPHY_RANGES[orog.lower()]
-        df = df[(df["sdfor"] >= lo) & (df["sdfor"] < hi)]
-        print(f"  Orography filter ({orog}): {len(df):,} rows")
-
-    # ── Coastal station removal ───────────────────────────────────────────────
-    remove_coastal = cfg.get("remove_coastal_stations", True)
-    lsm_threshold  = cfg.get("coastal_lsm_threshold", 0.9)
-    if remove_coastal and "lsm" in df.columns:
-        before = len(df)
-        df = df[df["lsm"] > lsm_threshold]
-        print(f"  Coastal filter (lsm > {lsm_threshold}): {len(df):,} rows "
-              f"(removed {before - len(df)})")
-    elif remove_coastal:
-        print(f"  Coastal filter: lsm column not found, skipping")
-
-    # ── Drop NaN in core columns ──────────────────────────────────────────────
+    df = select_rows(df, config, season, orog)
     df = df.dropna(subset=["obs_value", "fc1_value", "fc2_value"])
-
-    # NOTE: the Gaussian mean±N·std outlier filter has been removed from the
-    # pipeline (invalid for skewed fields; strips the genuine extreme tail).
-    # Physical-validity QC below handles sensor errors.
-
-    # ── Variable-specific QC ─────────────────────────────────────────────────
-    if physical_variable(var) == "2t":
-        lo = cfg.get("min_valid_temperature", -60.0)
-        hi = cfg.get("max_valid_temperature",  60.0)
-        before = len(df)
-        valid = (df["obs_value"] >= lo) & (df["obs_value"] <= hi)
-        for col in ("fc1_value", "fc2_value"):
-            if col in df.columns:
-                valid &= (df[col] >= lo) & (df[col] <= hi)
-        df = df[valid]
-        if len(df) < before:
-            print(f"  Temperature QC ({lo}°C–{hi}°C): {len(df):,} rows "
-                  f"(removed {before - len(df)})")
-    elif var == "tp24":
-        mx = cfg.get("max_valid_precipitation")
-        if mx is not None:
-            before = len(df)
-            df = df[df["obs_value"] <= mx]
-            if len(df) < before:
-                print(f"  Precipitation QC (max={mx}mm): {len(df):,} rows "
-                      f"(removed {before - len(df)})")
-
     print(f"  After filtering: {len(df):,} rows")
     return df
 
@@ -2397,35 +2312,6 @@ def plot_threshold_weighted_errors(fc1_data, fc2_data, obs_data, threshold, cond
 
 
 # ============================================================================
-# DAILY AGGREGATION HELPER (copy from run.py to avoid metview import chain)
-# ============================================================================
-
-def _aggregate_to_daily_local(data, config):
-    """Aggregate sub-daily rows to one value per day (mirrors run._aggregate_to_daily_mean):
-    mean for 2t/tp24/10ff, max for mx2t/mx10ff, min for mn2t."""
-    data = data.copy()
-    data['forecast_day'] = ((data['step'] - 1) // 24).astype(int) + 1
-    group_cols = ['lat', 'lon', 'date', 'forecast_day']
-    agg_cols = [c for c in ['obs_value', 'fc1_value', 'fc2_value',
-                             'fc1_value_uncorrected', 'fc2_value_uncorrected']
-                if c in data.columns]
-    member_cols = [c for c in data.columns
-                   if c.startswith('fc1_member_') or c.startswith('fc2_member_')]
-    agg_cols = agg_cols + member_cols
-    meta_cols = [c for c in data.columns
-                 if c not in agg_cols and c not in group_cols and c != 'step']
-    method = daily_aggregation_method(config.get('variable')) if config else 'mean'
-    agg_dict = {col: (col, method) for col in agg_cols}
-    agg_dict['step'] = ('step', 'mean')
-    for col in meta_cols:
-        agg_dict[col] = (col, 'first')
-    agg = data.groupby(group_cols, sort=False).agg(**agg_dict).reset_index()
-    freq = int(config.get('lead_time_frequency', 6)) if config else 6
-    agg['step'] = (agg['forecast_day'] * 24 - (24 - freq) // 2).astype(int)
-    return agg.reset_index(drop=True)
-
-
-# ============================================================================
 # MAIN
 # ============================================================================
 
@@ -2547,22 +2433,16 @@ Examples
     print(f"\nLoading day {args.day} data...")
     df_raw, _, _ = load_day(config, args.day)
 
-    # Mirror run.py exactly so scores match the heatmap CSV: the pipeline
-    # aggregates sub-daily rows to one value per day (mean, or max/min for
-    # mx2t/mx10ff/mn2t) for local_obs_climatology UNCONDITIONALLY (run.py STEP 5b),
-    # and for fixed thresholds only when the data is sub-daily. Grouping by
-    # (lat, lon, date, forecast_day) is a no-op on already-daily data.
+    # As in the pipeline: the filters, then daily values, then the threshold.
     thr_method_main = config.get('threshold', {}).get('method', '')
-    lead_freq       = config.get('lead_time_frequency', 24)
-    aggregate_daily = (thr_method_main == 'local_obs_climatology'
-                       or (thr_method_main == 'fixed' and lead_freq < 24))
+    aggregate_daily = is_subdaily(config)
 
     # Score curves cover every terrain (and optionally season), so they use the
     # data before the --season / --orog split.
     if not args.no_curves and condition["threshold_mode"] == "percentile":
         base = filter_data(df_raw, config)
         if aggregate_daily:
-            base = _aggregate_to_daily_local(base, config)
+            base, _ = daily_values(base, config)
         pcts = args.curve_pcts or ([10, 7, 5, 3, 2, 1] if condition["event_type"] == "below"
                                    else [90, 93, 95, 97, 98, 99])
         if int(args.threshold_pct) not in pcts:
@@ -2577,28 +2457,13 @@ Examples
 
     df = filter_data(df_raw, config, season=args.season, orog=args.orog)
     del df_raw
-    # As run.py does: assign the per-station threshold on the SUB-DAILY rows,
-    # then keep the first row's threshold per station-day during aggregation.
-    thr_pre = None
-    if (thr_method_main == 'local_obs_climatology' and args.threshold_value is None
-            and aggregate_daily):
-        try:
-            import threshold as _thr_module
-            df = df.copy()
-            df['_thr_pipeline'] = _thr_module._compute_local_obs_climatology_threshold(
-                config, df).values
-            thr_pre = True
-        except Exception as e:
-            print(f"  WARNING: sub-daily threshold assignment failed ({e}); "
-                  "thresholds will be assigned after aggregation")
-            thr_pre = None
     if aggregate_daily:
-        n_before = len(df)
-        df = _aggregate_to_daily_local(df, config)
-        print(f"  Daily aggregation ({thr_method_main}, "
-              f"{daily_aggregation_method(variable)}): "
-              f"{n_before:,} sub-daily rows → {len(df):,} daily rows "
-              "(matches main pipeline scoring)")
+        df, _ = daily_values(df, config)
+    thr_pre = None
+    if thr_method_main == 'local_obs_climatology' and args.threshold_value is None:
+        import threshold as _thr_module
+        df = df.assign(_thr_pipeline=_thr_module._compute_local_obs_climatology_threshold(config, df).values)
+        thr_pre = True
 
     # Downcast to float32 to halve peak memory (sufficient precision for all diagnostics)
     obs  = df["obs_value"].values.astype(np.float32)

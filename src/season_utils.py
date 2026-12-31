@@ -43,7 +43,7 @@ def resolve_season(season):
     if season is None:
         return None, None
 
-    if isinstance(season, list):
+    if isinstance(season, (list, tuple)):
         # List of month numbers, e.g. [8, 9, 10, 11]
         months = [int(m) for m in season]
         label = ''.join(MONTH_INITIALS[m] for m in months)
@@ -58,10 +58,8 @@ def resolve_season(season):
         months = _initials_to_months(season)
         if months is not None:
             return season, months
-        # Unknown string
-        return season, None
-
-    return None, None
+    raise ValueError(f"Season {season!r} not understood: use DJF, MAM, JJA, SON, the initials of "
+                     f"consecutive months (e.g. ASON) or a list of month numbers (e.g. [8, 9, 10, 11])")
 
 
 def _initials_to_months(initials):

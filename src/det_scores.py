@@ -2,16 +2,20 @@
 STEP 6: CALCULATE VERIFICATION SCORES
 ======================================
 Scores for deterministic forecasts:
-  - ETS, PSS, POD, FAR
+  - ETS, PSS, POD, FAR, SEDI, EDI
   - twMAE, twRMSE
   - bias, MAE, RMSE, correlation
+  - SEEPS (precipitation)
 
-Scores for ensemble forecasts (future):
-  - twCRPS, Brier, CRPS
+Both models are scored on the same rows. Significance: see bootstrap.py.
+Ensemble forecasts: see ens_scores.py.
 """
 
 import numpy as np
 import pandas as pd
+
+import bootstrap
+from utils import station_key
 
 
 def calculate_contingency_table(fc_binary, obs_binary):
@@ -80,9 +84,10 @@ def calculate_pss(forecast, observation, threshold, event_type):
         obs_binary = (obs_v >= thr_v).astype(int)
     
     hits, misses, false_alarms, cn = calculate_contingency_table(fc_binary, obs_binary)
-    pod = hits / (hits + misses) if (hits + misses) > 0 else 0
-    pofd = false_alarms / (false_alarms + cn) if (false_alarms + cn) > 0 else 0
-    return pod - pofd
+    # Not defined without observed events (or without non-events), like POD and SEDI.
+    if hits + misses == 0 or false_alarms + cn == 0:
+        return np.nan
+    return hits / (hits + misses) - false_alarms / (false_alarms + cn)
 
 
 def _hit_rate_false_alarm_rate(forecast, observation, threshold, event_type):
@@ -156,43 +161,69 @@ def calculate_edi(forecast, observation, threshold, event_type):
     return num / den if den != 0 else np.nan
 
 
-def bootstrap_confidence_interval(forecast, observation, threshold, event_type, score_func, n_bootstrap=1000, confidence=0.95, max_samples=500000):
-    """Calculate bootstrap confidence intervals for a score
-    
-    Args:
-        max_samples: Maximum number of samples to use (subsamples if needed for speed)
-    """
-    n = len(forecast)
-    if n < 10:
-        return np.nan, np.nan
-    
-    # Subsample if dataset is too large (for computational efficiency)
-    if n > max_samples:
-        print(f"    Subsampling {n:,} → {max_samples:,} for bootstrap", flush=True)
-        indices = np.random.choice(n, max_samples, replace=False)
-        forecast = forecast[indices]
-        observation = observation[indices]
-        n = max_samples
-    
-    bootstrap_scores = []
-    
-    for _ in range(n_bootstrap):
-        indices = np.random.choice(n, n, replace=True)
-        boot_forecast = forecast[indices]
-        boot_obs = observation[indices]
-        
-        score = score_func(boot_forecast, boot_obs, threshold, event_type)
-        if not np.isnan(score):
-            bootstrap_scores.append(score)
-    
-    if len(bootstrap_scores) < n_bootstrap * 0.5:
-        return np.nan, np.nan
-    
-    alpha = 1 - confidence
-    ci_low = np.percentile(bootstrap_scores, 100 * alpha / 2)
-    ci_high = np.percentile(bootstrap_scores, 100 * (1 - alpha / 2))
-    
-    return ci_low, ci_high
+# Per-row quantities whose sums determine every score of score_from_sums().
+_ROW_STATS = ('n', 'err', 'abs_err', 'sq_err', 'fc', 'obs', 'fc2', 'obs2', 'fc_obs',
+              'hit', 'miss', 'fa', 'cn', 'tw_abs', 'tw_sq')
+
+
+def row_statistics(forecast, observation, threshold, event_type):
+    """Per-row terms (rows x len(_ROW_STATS)) of the scores, for the bootstrap."""
+    fc = np.asarray(forecast, dtype=np.float64)
+    ob = np.asarray(observation, dtype=np.float64)
+    thr = np.asarray(threshold, dtype=np.float64)
+    fc32, ob32, thr32 = _same_precision(forecast, observation, threshold)
+    if event_type == 'below':
+        fc_ev, ob_ev = fc32 <= thr32, ob32 <= thr32
+        tw = np.minimum(fc, thr) - np.minimum(ob, thr)
+    else:
+        fc_ev, ob_ev = fc32 >= thr32, ob32 >= thr32
+        tw = np.maximum(fc, thr) - np.maximum(ob, thr)
+    err = fc - ob
+    centre = ob.mean() if len(ob) else 0.0      # correlation: avoid loss of precision
+    f0, o0 = fc - centre, ob - centre
+    return np.column_stack([np.ones(len(fc)), err, np.abs(err), err ** 2, f0, o0, f0 ** 2, o0 ** 2, f0 * o0,
+                            ob_ev & fc_ev, ob_ev & ~fc_ev, ~ob_ev & fc_ev, ~ob_ev & ~fc_ev,
+                            np.abs(tw), tw ** 2]).astype(np.float64)
+
+
+def score_from_sums(score_name, sums):
+    """Score from the sums of row_statistics() (last axis); NaN where not defined, None if unknown."""
+    s = {k: sums[..., i] for i, k in enumerate(_ROW_STATS)}
+    n, hit, miss, fa, cn = (s[k] for k in ('n', 'hit', 'miss', 'fa', 'cn'))
+    with np.errstate(divide='ignore', invalid='ignore'):
+        if score_name == 'bias':
+            return s['err'] / n
+        if score_name == 'mae':
+            return s['abs_err'] / n
+        if score_name == 'rmse':
+            return np.sqrt(s['sq_err'] / n)
+        if score_name == 'twMAE':
+            return s['tw_abs'] / n
+        if score_name == 'twRMSE':
+            return np.sqrt(s['tw_sq'] / n)
+        if score_name == 'correlation':
+            cov = s['fc_obs'] - s['fc'] * s['obs'] / n
+            return cov / np.sqrt((s['fc2'] - s['fc'] ** 2 / n) * (s['obs2'] - s['obs'] ** 2 / n))
+        if score_name == 'ETS':
+            random_hits = (hit + miss) * (hit + fa) / n
+            den = hit + miss + fa - random_hits
+            return np.where(den > 0, (hit - random_hits) / den, np.nan)
+        H = np.where(hit + miss > 0, hit / (hit + miss), np.nan)
+        F = np.where(fa + cn > 0, fa / (fa + cn), np.nan)
+        if score_name == 'POD':
+            return H
+        if score_name == 'FAR':
+            return np.where(hit + fa > 0, fa / (hit + fa), np.nan)
+        if score_name == 'PSS':
+            return H - F
+        if score_name in ('SEDI', 'EDI'):
+            inside = (H > 0) & (H < 1) & (F > 0) & (F < 1)
+            H, F = np.where(inside, H, np.nan), np.where(inside, F, np.nan)
+            num, den = np.log(F) - np.log(H), np.log(F) + np.log(H)
+            if score_name == 'SEDI':
+                num, den = num - np.log(1 - F) + np.log(1 - H), den + np.log(1 - F) + np.log(1 - H)
+            return np.where(den != 0, num / den, np.nan)
+    return None
 
 
 def calculate_pod(forecast, observation, threshold, event_type):
@@ -469,6 +500,24 @@ def calculate_all_scores(forecast, observation, threshold, event_type, selected_
     return scores
 
 
+def _significance_columns(replicates, confidence):
+    """Output columns <score>_is_significant and <score>_diff_ci_low/high.
+
+    `replicates` is {score: (replicates of model 1, replicates of model 2)}. The interval is that of
+    <score>_diff = model 2 - model 1. For the bias the flag refers to the change in |bias|, which is
+    the quantity shown in the scorecards (a bias of -0.3 and one of +0.3 are equally good).
+    """
+    out = {}
+    for name, (r1, r2) in replicates.items():
+        significant, low, high = bootstrap.confidence_interval(r2 - r1, confidence)
+        if name == 'bias':
+            significant = bootstrap.confidence_interval(np.abs(r2) - np.abs(r1), confidence)[0]
+        out[f'{name}_is_significant'] = significant
+        out[f'{name}_diff_ci_low'] = low
+        out[f'{name}_diff_ci_high'] = high
+    return out
+
+
 def run_step6(config, data, threshold, event_type, model_names):
     """
     Execute Step 6: Calculate Verification Scores
@@ -495,7 +544,9 @@ def run_step6(config, data, threshold, event_type, model_names):
     
     # Note: overall scores will be computed as mean-of-per-leadtime scores
     # (not pooled across all data) to give equal weight to each lead time.
-    bootstrap_results = {}
+    boot_enabled, n_boot, confidence, seed = bootstrap.settings(config)
+    if boot_enabled:
+        print(f"\nBootstrap: {n_boot} samples, confidence {confidence}, seed {seed}")
     
     # Stratified scores
     stratify_by = cfg.get('stratify_by', ['lead_time'])
@@ -525,30 +576,32 @@ def run_step6(config, data, threshold, event_type, model_names):
             seeps_dry = float(seeps_cfg.get('dry_threshold', 0.2))
 
         results_by_day = []
+        replicates_by_day = []
         for day in sorted(data['forecast_day'].unique()):
             day_data = data[data['forecast_day'] == day]
 
-            # Handle per-station threshold (pd.Series aligned to data index)
-            if isinstance(threshold, pd.Series):
-                day_threshold_series = threshold.loc[day_data.index]
-                valid_mask = day_threshold_series.notna().values
-                if not valid_mask.any():
-                    print(f"  Day {day}: no stations with valid threshold, skipping")
-                    continue
-                fc1_day = day_data['fc1_value'].values[valid_mask]
-                fc2_day = day_data['fc2_value'].values[valid_mask]
-                obs_day = day_data['obs_value'].values[valid_mask]
-                day_threshold = day_threshold_series.values[valid_mask]
-                dates_day = (day_data['date'].values[valid_mask]
-                             if 'date' in day_data.columns else None)
+            # One sample for both models: rows with an observation, both forecasts and a
+            # threshold. It is used for the scores, the counts and the bootstrap.
+            common = day_data[['obs_value', 'fc1_value', 'fc2_value']].notna().all(axis=1).values
+            if (~common).any():
+                only1 = int((day_data['fc1_value'].notna() & day_data['fc2_value'].isna()).sum())
+                only2 = int((day_data['fc2_value'].notna() & day_data['fc1_value'].isna()).sum())
+                print(f"  Day {day}: {int((~common).sum()):,} rows with a missing value left out "
+                      f"(model 2 missing: {only1:,}, model 1 missing: {only2:,})")
+            if isinstance(threshold, pd.Series):       # per-row threshold aligned to the data index
+                day_threshold = threshold.loc[day_data.index].values
+                common &= ~np.isnan(day_threshold)
+                day_threshold = day_threshold[common]
             else:
-                fc1_day = day_data['fc1_value'].values
-                fc2_day = day_data['fc2_value'].values
-                obs_day = day_data['obs_value'].values
                 day_threshold = threshold
-                dates_day = (day_data['date'].values
-                             if 'date' in day_data.columns else None)
-            
+            if not common.any():
+                print(f"  Day {day}: no rows with both forecasts, an observation and a threshold, skipping")
+                continue
+            fc1_day = day_data['fc1_value'].values[common]
+            fc2_day = day_data['fc2_value'].values[common]
+            obs_day = day_data['obs_value'].values[common]
+            dates_day = day_data['date'].values[common] if 'date' in day_data.columns else None
+
             # Get the step range for this day
             steps_in_day = sorted(day_data['step'].unique())
             step_range = f"{int(min(steps_in_day))}-{int(max(steps_in_day))}h"
@@ -571,8 +624,9 @@ def run_step6(config, data, threshold, event_type, model_names):
                 day_scores_fc2['SEEPS'] = float(np.mean(_s2[_ok])) if _ok.any() else np.nan
                 seeps_rows = (_s1[_ok], _s2[_ok],
                               day_data['date'].values[_ok] if 'date' in day_data.columns else None)
-            elif 'SEEPS' in selected_scores and 'station_id' in day_data.columns:
-                _st = day_data['station_id'].values
+            elif 'SEEPS' in selected_scores:
+                # Stations are identified by their position: station_id can be a row number.
+                _st = station_key(day_data).values
                 day_scores_fc1['SEEPS'] = calculate_seeps(day_data['fc1_value'].values, day_data['obs_value'].values, _st)
                 day_scores_fc2['SEEPS'] = calculate_seeps(day_data['fc2_value'].values, day_data['obs_value'].values, _st)
 
@@ -608,92 +662,23 @@ def run_step6(config, data, threshold, event_type, model_names):
             if seeps_rows is not None:
                 day_scores['SEEPS_n'] = int(len(seeps_rows[0]))
 
-            # Bootstrap significance for this day
-            if config.get('bootstrap', {}).get('enabled', False):
-                score_func_map = {
-                    'ETS': calculate_ets,
-                    'PSS': calculate_pss,
-                    'POD': calculate_pod,
-                    'FAR': calculate_far,
-                    'SEDI': calculate_sedi,
-                    'EDI': calculate_edi,
-                    'twMAE': calculate_twmae,
-                    'twRMSE': calculate_twrmse,
-                    'bias': lambda fc, obs, thr, et: np.nanmean(fc - obs),
-                    'mae': lambda fc, obs, thr, et: np.nanmean(np.abs(fc - obs)),
-                    'rmse': lambda fc, obs, thr, et: np.sqrt(np.nanmean((fc - obs) ** 2)),
-                }
-                n_boot = config['bootstrap']['n_samples']
-                conf   = config['bootstrap']['confidence_level']
-                alpha  = 1 - conf
-                n_day  = len(fc1_day)
-                rng    = np.random.default_rng()
-
-                # Block bootstrap over DATES: resample whole forecast dates (all stations
-                # for a drawn date kept together) so spatial correlation between stations
-                # on the same date is preserved. iid row resampling would treat all
-                # station-date pairs as independent, underestimate the CI width and
-                # over-flag significance. Falls back to iid rows when the date column is
-                # absent or there are too few distinct dates (<5) to block-resample.
-                date_blocks = None
-                if dates_day is not None:
-                    _uniq, _inv = np.unique(dates_day, return_inverse=True)
-                    if len(_uniq) >= 5:
-                        date_blocks = [np.where(_inv == k)[0] for k in range(len(_uniq))]
-                n_dates = len(date_blocks) if date_blocks is not None else 0
-
-                def _resample_idx():
-                    if date_blocks is not None:
-                        drawn = rng.integers(0, n_dates, n_dates)
-                        return np.concatenate([date_blocks[d] for d in drawn])
-                    return rng.integers(0, n_day, n_day)
-
+            # Step 7: paired date-block bootstrap of model 2 - model 1 (see bootstrap.py)
+            if boot_enabled:
+                sums1 = bootstrap.replicate_sums(row_statistics(fc1_day, obs_day, day_threshold, event_type),
+                                                 dates_day, n_boot, seed)
+                sums2 = bootstrap.replicate_sums(row_statistics(fc2_day, obs_day, day_threshold, event_type),
+                                                 dates_day, n_boot, seed)
+                replicates = {}
                 for score_name in selected_scores:
-                    score_func = score_func_map.get(score_name)
-                    if score_func:
-                        # Paired bootstrap of the DIFFERENCE (fc2 - fc1).
-                        # Using the same resampled indices for both models removes
-                        # shared obs variance, giving much higher power than
-                        # comparing non-overlapping independent CIs.
-                        diff_samples = []
-                        for _ in range(n_boot):
-                            b_idx = _resample_idx()
-                            thr_b = day_threshold if np.isscalar(day_threshold) else day_threshold[b_idx]
-                            s1 = score_func(fc1_day[b_idx], obs_day[b_idx], thr_b, event_type)
-                            s2 = score_func(fc2_day[b_idx], obs_day[b_idx], thr_b, event_type)
-                            if not (np.isnan(s1) or np.isnan(s2)):
-                                diff_samples.append(s2 - s1)
-                        if len(diff_samples) >= n_boot * 0.5:
-                            ci_lo = np.percentile(diff_samples, 100 * alpha / 2)
-                            ci_hi = np.percentile(diff_samples, 100 * (1 - alpha / 2))
-                            # Significant if CI of difference does not include 0
-                            is_significant = not (ci_lo <= 0.0 <= ci_hi)
-                        else:
-                            is_significant = False
-                        day_scores[f'{score_name}_is_significant'] = is_significant
-
-                # SEEPS (external clim): paired block bootstrap over dates of the
-                # mean per-pair penalty difference, on the SEEPS sample itself.
+                    b1 = score_from_sums(score_name, sums1)
+                    if b1 is not None:
+                        replicates[score_name] = (b1, score_from_sums(score_name, sums2))
                 if seeps_rows is not None and len(seeps_rows[0]):
                     _s1, _s2, _d = seeps_rows
-                    if _d is not None:
-                        _u, _inv = np.unique(_d, return_inverse=True)
-                    else:
-                        _u, _inv = np.arange(len(_s1)), np.arange(len(_s1))
-                    _sum1 = np.bincount(_inv, weights=_s1, minlength=len(_u))
-                    _sum2 = np.bincount(_inv, weights=_s2, minlength=len(_u))
-                    _cnt = np.bincount(_inv, minlength=len(_u)).astype(float)
-                    _diffs = []
-                    for _ in range(n_boot):
-                        _dr = rng.integers(0, len(_u), len(_u))
-                        _c = _cnt[_dr].sum()
-                        if _c > 0:
-                            _diffs.append((_sum2[_dr].sum() - _sum1[_dr].sum()) / _c)
-                    _lo = np.percentile(_diffs, 100 * alpha / 2)
-                    _hi = np.percentile(_diffs, 100 * (1 - alpha / 2))
-                    day_scores['SEEPS_is_significant'] = not (_lo <= 0.0 <= _hi)
-                    day_scores['SEEPS_diff_ci_low'] = float(_lo)
-                    day_scores['SEEPS_diff_ci_high'] = float(_hi)
+                    _r = bootstrap.replicate_sums(np.column_stack([_s1, _s2, np.ones(len(_s1))]), _d, n_boot, seed)
+                    replicates['SEEPS'] = (_r[:, 0] / _r[:, 2], _r[:, 1] / _r[:, 2])
+                day_scores.update(_significance_columns(replicates, confidence))
+                replicates_by_day.append(replicates)
             day_scores['n_samples'] = day_scores_fc1['n_samples']
             
             results_by_day.append(day_scores)
@@ -732,13 +717,16 @@ def run_step6(config, data, threshold, event_type, model_names):
             overall_scores[k2] = by_lt_df[k2].mean()
             overall_scores[kd] = overall_scores[k2] - overall_scores[k1]
 
-    # Propagate bootstrap significance to overall scores
-    # A score is significant overall if ALL lead times agree on significance
-    if config.get('bootstrap', {}).get('enabled', False):
+    # Significance of the overall difference: the replicates of each forecast day use the same
+    # drawn dates, so their mean over the days is a replicate of the overall (mean) score.
+    if boot_enabled and by_lt_df.shape[0]:
+        overall_reps = {}
         for score_name in selected_scores:
-            sig_col = f'{score_name}_is_significant'
-            if sig_col in by_lt_df.columns:
-                overall_scores[sig_col] = bool(by_lt_df[sig_col].all())
+            pairs = [r[score_name] for r in replicates_by_day
+                     if score_name in r and np.isfinite(r[score_name][1] - r[score_name][0]).any()]
+            if pairs:
+                overall_reps[score_name] = tuple(np.mean([p[k] for p in pairs], axis=0) for k in (0, 1))
+        overall_scores.update(_significance_columns(overall_reps, confidence))
     
     print("\n" + "-"*40)
     print("Overall Scores (mean of per-leadtime):")

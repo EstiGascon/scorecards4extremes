@@ -59,6 +59,8 @@ from analyse_orography_position import (      # noqa: E402
     classify, _stats, _fig_error_vs_dh, _fig_class_bias, _fig_class_map,
     _print_headline, CLASS_ORDER, CLASS_COLORS, SEASON_MONTHS,
 )
+from daily_aggregation import daily_values  # noqa: E402
+from filter import quality_control  # noqa: E402
 from case_studies.case_study_utils import (   # noqa: E402
     load_per_station_thresholds, extract_forecast_values,
 )
@@ -102,65 +104,8 @@ def load_config(path):
 
 
 def _apply_production_qc_filters(df, config):
-    """Apply the SAME row-level QC filters src/run.py's ensemble streaming loop
-    applies (2t physical-bounds QC only) BEFORE thresholding/aggregation, so
-    results are comparable to the production scorecard. The Gaussian ±N-sigma
-    outlier filter has been removed from the pipeline and is no longer applied."""
-    cfg_f = config.get("filter", {})
-    if config.get("variable") == "2t":
-        min_t = cfg_f.get("min_valid_temperature", -60.0)
-        max_t = cfg_f.get("max_valid_temperature", 60.0)
-        vm = (df["obs_value"] >= min_t) & (df["obs_value"] <= max_t)
-        for c in df.columns:
-            if c.startswith("fc1_member_") or c.startswith("fc2_member_"):
-                vm &= (df[c] >= min_t) & (df[c] <= max_t)
-        df = df[vm].reset_index(drop=True)
-    return df
-
-
-def _aggregate_to_daily_mean(data, threshold_value, config):
-    """EXACT copy of src/run.py's `_aggregate_to_daily_mean` (duplicated here to
-    avoid importing the full run.py/Metview import chain). Production applies
-    this AFTER computing the per-station threshold and BEFORE scoring, for any
-    `local_obs_climatology` config with sub-daily (< 24h) lead_time_frequency:
-    it averages each station's members/obs across the multiple sub-daily steps
-    that fall on the same calendar forecast_day. Without this step, twCRPS is
-    computed on un-aggregated sub-daily samples — a DIFFERENT (and, for cold
-    extremes, sign-flipping) quantity from what the real scorecard verifies.
-    """
-    data = data.copy()
-    data["forecast_day"] = ((data["step"] - 1) // 24).astype(int) + 1
-    group_cols = ["lat", "lon", "date", "forecast_day"]
-
-    agg_cols = ["obs_value"] + [c for c in data.columns
-                                if c.startswith("fc1_member_") or c.startswith("fc2_member_")]
-    agg_cols = [c for c in agg_cols if c in data.columns]
-    meta_cols = [c for c in data.columns
-                 if c not in agg_cols and c not in group_cols and c != "step"]
-
-    agg_dict = {col: (col, "mean") for col in agg_cols}
-    agg_dict["step"] = ("step", "mean")
-    for col in meta_cols:
-        agg_dict[col] = (col, "first")
-
-    agg = data.groupby(group_cols, sort=False).agg(**agg_dict).reset_index()
-
-    freq = int(config.get("lead_time_frequency", 6)) if config else 6
-    agg["step"] = (agg["forecast_day"] * 24 - (24 - freq) // 2).astype(int)
-
-    if isinstance(threshold_value, pd.Series):
-        thr_df = data[group_cols].copy()
-        thr_df["_thr"] = threshold_value.values
-        thr_map = thr_df.groupby(group_cols)["_thr"].first().reset_index()
-        agg = agg.merge(thr_map, on=group_cols, how="left")
-        new_threshold = agg["_thr"].values
-        agg = agg.drop(columns=["_thr"])
-    else:
-        new_threshold = threshold_value
-
-    agg = agg.reset_index(drop=True)
-    print(f"    Daily aggregation: {len(data):,} sub-daily rows -> {len(agg):,} daily rows")
-    return agg, new_threshold
+    """Quality control of the pipeline."""
+    return quality_control(df, config["variable"], config.get("filter") or {}).reset_index(drop=True)
 
 
 def _keys(lats, lons):
@@ -488,19 +433,10 @@ def main():
             print(f"  day {day}: empty after QC filters — skipping")
             continue
 
-        # Per-station threshold + event type computed on SUB-DAILY rows (as
-        # production does), THEN daily-mean aggregation (production's
-        # `_aggregate_to_daily_mean`) — averaging each station's members/obs
-        # across the sub-daily steps within the same calendar forecast_day.
-        # Skipping this step (as the earlier version of this script did)
-        # scores a fundamentally different, un-aggregated quantity and can
-        # flip the sign of the model comparison for cold extremes.
-        T_sub = load_per_station_thresholds(config, df)
+        # Daily values, then the threshold of every station, as in the pipeline.
+        df, _ = daily_values(df, config)
+        T = load_per_station_thresholds(config, df)
         event = config.get("threshold", {}).get("event_type", "above")
-        if "step" in df.columns and config.get("threshold", {}).get("method") == "local_obs_climatology":
-            df, T = _aggregate_to_daily_mean(df, pd.Series(T_sub, index=df.index), config)
-        else:
-            df, T = df, T_sub
 
         obs = df["obs_value"].values.astype(np.float64)
         fc1, fc2 = extract_forecast_values(df, mode="ensemble")

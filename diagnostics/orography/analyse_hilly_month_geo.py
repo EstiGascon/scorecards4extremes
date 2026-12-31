@@ -42,8 +42,9 @@ _REPO = _DIAG.parent                               # repository root
 for _p in (_REPO, _REPO / "src", _DIAG, _HERE):
     sys.path.insert(0, str(_p))
 from analyse_orography_position_ensemble import (       # noqa: E402
-    _twcrps_fair, _keys, _apply_production_qc_filters, _aggregate_to_daily_mean,
+    _twcrps_fair, _keys, _apply_production_qc_filters,
 )
+from daily_aggregation import daily_values  # noqa: E402
 from case_studies.case_study_utils import load_per_station_thresholds  # noqa: E402
 
 MONTH_NAMES = {1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "May", 6: "Jun",
@@ -146,17 +147,9 @@ def main():
             print(f"  day {day}: empty after QC filters — skipping")
             continue
 
-        # Per-station threshold computed on SUB-DAILY rows (as production
-        # does), then daily-mean aggregation (production's own
-        # `_aggregate_to_daily_mean`) BEFORE scoring. Skipping this averages
-        # sub-daily steps into a smoothed daily forecast — omitting it scores
-        # a different quantity and can flip the AIFS-vs-IFS sign for cold
-        # extremes (this was the bug in the previous version of this script).
-        T_sub = load_per_station_thresholds(config, df)
-        if "step" in df.columns and config.get("threshold", {}).get("method") == "local_obs_climatology":
-            df, T = _aggregate_to_daily_mean(df, pd.Series(T_sub, index=df.index), config)
-        else:
-            df, T = df, T_sub
+        # Daily values, then the threshold of every station, as in the pipeline.
+        df, _ = daily_values(df, config)
+        T = load_per_station_thresholds(config, df)
 
         month = df["date"].astype(str).str[4:6].astype(int).values
         obs = df["obs_value"].values.astype(np.float64)

@@ -2,92 +2,50 @@
 STEP 4: FILTER DATA
 ===================
 Filter extracted point data by:
-  - Lead time
-  - Season (DJF, MAM, JJA, SON)
-  - Orography (low/mid/high terrain)
-  - Quality control (outliers)
+  - Period, forecast days and lead times
+  - Area
+  - Season (DJF, MAM, JJA, SON or groups of months)
+  - Terrain (flat/hilly/complex, from the sub-grid standard deviation of orography)
+  - Coastal stations (land-sea mask)
+  - Quality control (physical limits)
+
+The filter functions are used by both the deterministic path (run_step4) and the ensemble path
+(run.py). A filter that cannot be applied is an error, so that a result is never labelled with
+a season, area or terrain class that was not selected.
 """
 
 import gc
 import pandas as pd
 import numpy as np
 import re
-import metview as mv
 from pathlib import Path
-from datetime import datetime, timedelta
+import areas
 import season_utils
-from utils import format_threshold_string as _format_threshold_string
+from utils import forecast_day_of_step, lead_time_days
 from utils import physical_variable as _physical_variable
 
-# Named areas [North, West, South, East] that filter.area can select from data
-# extracted over a larger domain (extract_points.area unset or wider).
-NAMED_AREAS = {
-    'europe': [68, -15, 27, 50],
-    'france': [51.5, -5.5, 42.0, 8.5],
-    'nh_extratropics': [90, -180, 20, 180],
-    'tropics': [20, -180, -20, 180],
-    'nh_extratropics_tropics': [90, -180, -20, 180],
-    'north_america': [85, -158, 10, -50],
-}
-
-
-def _boxes(area):
-    """[N, W, S, E] boxes of an area spec: a NAMED_AREAS name or a single box."""
-    if isinstance(area, str):
-        return [NAMED_AREAS[area]] if area in NAMED_AREAS else None
-    if isinstance(area, (list, tuple)) and len(area) == 4 and all(isinstance(v, (int, float)) for v in area):
-        return [list(area)]
-    return None
-
-
-def _include_exclude(area):
-    """(include boxes, exclude boxes) of an area spec, or (None, None) if not understood.
-
-    An area spec is a NAMED_AREAS name, a box [N, W, S, E], or a mapping
-    {include: [name|box, ...], exclude: [name|box, ...]} -- stations inside any
-    include box and outside every exclude box (used for exact partitions, e.g.
-    NH extratropics minus Europe, North America and Asia).
-    """
-    if isinstance(area, dict):
-        inc, exc = [], []
-        for a in area.get('include') or []:
-            b = _boxes(a)
-            if b is None:
-                return None, None
-            inc += b
-        for a in area.get('exclude') or []:
-            b = _boxes(a)
-            if b is None:
-                return None, None
-            exc += b
-        return (inc or None), exc
-    b = _boxes(area)
-    return (b, []) if b else (None, None)
-
-
-def area_contains(outer, inner):
-    """True when every include box of area `inner` lies inside the box(es) of area `outer`."""
-    o, _ = _include_exclude(outer)
-    i, _ = _include_exclude(inner)
-    if not o or not i:
-        return False
-    inside = lambda b, c: b[0] <= c[0] and b[1] >= c[1] and b[2] >= c[2] and b[3] <= c[3]
-    return all(any(inside(b, c) for c in o) for b in i)
+DEFAULT_OROGRAPHY_RANGES = {'flat': [0, 40], 'hilly': [40, 120], 'complex': [120, 3000]}
+# Other names of the terrain classes, used in older configurations
+TERRAIN_NAMES = {'low': 'flat', 'mid': 'hilly', 'high': 'complex', 'flat': 'low', 'hilly': 'mid', 'complex': 'high'}
 
 
 def area_filter_needed(config):
-    """filter.area to apply at scoring time, or None.
+    """filter.area to apply when scoring, or None.
 
-    Applied when the extraction was not limited to an area, or when filter.area is a
-    sub-area of extract_points.area (e.g. Europe scored on an NH-extratropics extraction).
+    Applied when the extraction was not limited to an area, or when filter.area is inside
+    extract_points.area (e.g. Europe scored on an extraction of the NH extratropics).
     """
     area = ((config or {}).get('filter') or {}).get('area')
     extracted = ((config or {}).get('extract_points') or {}).get('area')
     if not area or area == extracted:
         return None
-    if not extracted or area_contains(extracted, area):
-        return area
-    return None
+    if extracted and not areas.contains(extracted, area):
+        if not isinstance(area, dict) and areas.contains(area, extracted):
+            print(f"  NOTE: filter.area {area} contains the whole extraction area {extracted}: nothing to remove")
+            return None
+        raise ValueError(f"filter.area {area} is not inside extract_points.area {extracted}")
+    areas.include_exclude(area)      # raises if not valid
+    return area
 
 
 def _in_box(data, b):
@@ -96,21 +54,144 @@ def _in_box(data, b):
 
 
 def apply_area_filter(data, area):
-    """Keep rows whose station lat/lon fall inside the area (see _include_exclude).
-    Unknown areas pass through with a warning."""
-    inc, exc = _include_exclude(area)
-    if inc is None:
-        print(f"\n  Warning: Unknown area '{area}', skipping area filter")
-        return data
-    before = len(data)
-    keep = _in_box(data, inc[0])
-    for b in inc[1:]:
+    """Rows whose station is inside the area (see areas.py)."""
+    include, exclude = areas.include_exclude(area)
+    if len(data) and data['lon'].max() > 180:
+        data = data.assign(lon=(data['lon'] + 180) % 360 - 180)
+    keep = _in_box(data, include[0])
+    for b in include[1:]:
         keep |= _in_box(data, b)
-    for b in exc:
+    for b in exclude:
         keep &= ~_in_box(data, b)
-    data = data[keep]
-    print(f"    Area filtering ({area}): {len(data):,} rows (removed {before - len(data):,})")
-    return data
+    print(f"    Area filter ({area}): {int(keep.sum()):,} rows (removed {int((~keep).sum()):,})")
+    return data[keep]
+
+
+def filter_period(data, start_date, end_date):
+    """Rows with initial dates from start_date to end_date (YYYY-MM-DD, both included)."""
+    first, last = (str(d).replace('-', '')[:8] for d in (start_date, end_date))
+    dates = data['date'].astype(str)
+    return data[(dates >= first) & (dates <= last)]
+
+
+def report_missing_dates(data, start_date, end_date):
+    """Print the initial dates of the period without data (they are not in the scores)."""
+    first, last = (pd.Timestamp(str(d)[:10]) for d in (start_date, end_date))
+    expected = pd.date_range(first, last, freq='D').strftime('%Y%m%d')
+    present = set(data['date'].astype(str).str[:8].unique()) & set(expected)
+    if not present:
+        raise RuntimeError(f"The extracted data have no initial dates from {start_date} to {end_date}. If the "
+                           f"extraction was made for another period, set skip_extraction_if_exists: false or "
+                           f"use another extract_points.output_path.")
+    missing = [d for d in expected if d not in present]
+    if missing:
+        shown = ', '.join(missing[:10]) + (', ...' if len(missing) > 10 else '')
+        print(f"    WARNING: {len(missing)} of the {len(expected)} initial dates have no data: {shown}")
+
+
+def filter_season(data, season):
+    """Rows whose initial date is in the season (see season_utils.resolve_season)."""
+    label, months = season_utils.resolve_season(season)
+    if months is None:
+        return data
+    keep = data['date'].astype(str).str[4:6].astype(int).isin(months)
+    print(f"    Season filter ({label}, months {months}): {int(keep.sum()):,} rows (removed {int((~keep).sum()):,})")
+    return data[keep]
+
+
+def orography_range(orography_type, cfg):
+    """[min, max) of sdfor (m) of a terrain class of filter.orography_ranges, or None for all."""
+    if orography_type in (None, 'all'):
+        return None
+    ranges = cfg.get('orography_ranges') or DEFAULT_OROGRAPHY_RANGES
+    if orography_type not in ranges and TERRAIN_NAMES.get(orography_type) in ranges:
+        orography_type = TERRAIN_NAMES[orography_type]
+    if orography_type not in ranges:
+        raise ValueError(f"filter.orography_type '{orography_type}' is not in orography_ranges ({', '.join(ranges)})")
+    return ranges[orography_type]
+
+
+def filter_orography(data, orography_type, cfg):
+    """Rows of one terrain class."""
+    limits = orography_range(orography_type, cfg)
+    if limits is None:
+        return data
+    if 'sdfor' not in data.columns or data['sdfor'].isna().all():
+        raise ValueError("filter.orography_type needs the sdfor field, which is not in the extracted data")
+    keep = (data['sdfor'] >= limits[0]) & (data['sdfor'] < limits[1])
+    print(f"    Terrain filter ({orography_type}, sdfor {limits[0]}-{limits[1]} m): {int(keep.sum()):,} rows "
+          f"(removed {int((~keep).sum()):,})")
+    return data[keep]
+
+
+def filter_coastal(data, cfg):
+    """Remove coastal stations: land-sea mask <= coastal_lsm_threshold (default 0.9)."""
+    if not cfg.get('remove_coastal_stations', True):
+        return data
+    if 'lsm' not in data.columns or data['lsm'].isna().all():
+        raise ValueError("filter.remove_coastal_stations needs the land-sea mask, which is not in the extracted "
+                         "data. Set it to false to verify all stations.")
+    limit = cfg.get('coastal_lsm_threshold', 0.9)
+    keep = data['lsm'] > limit
+    print(f"    Coastal filter (lsm > {limit}): {int(keep.sum()):,} rows (removed {int((~keep).sum()):,})")
+    return data[keep]
+
+
+def valid_limits(variable, cfg):
+    """(min, max) accepted by the quality control, in the unit of the scores; None for no limit."""
+    physical = _physical_variable(variable)
+    if physical == '2t':
+        return cfg.get('min_valid_temperature', -60.0), cfg.get('max_valid_temperature', 60.0)
+    if physical == '10ff':
+        return cfg.get('min_valid_wind_speed', 0.0), cfg.get('max_valid_wind_speed', 100.0)
+    if physical in ('tp24', 'tp'):
+        return 0.0, cfg.get('max_valid_precipitation')
+    return None, None
+
+
+def quality_control(data, variable, cfg):
+    """Remove rows with values outside physical limits (missing-value flags, sensor errors).
+
+    No statistical outlier test is made: mean + N standard deviations removes the real extremes of
+    skewed variables. Observations are always checked; forecasts too for temperature and wind (for
+    precipitation the forecasts are not limited, small negative values come from the differences
+    of accumulated fields). A row is removed for both models.
+    """
+    low, high = valid_limits(variable, cfg)
+    if low is None and high is None:
+        return data
+    columns = ['obs_value']
+    if _physical_variable(variable) in ('2t', '10ff'):
+        columns += [c for c in data.columns if c in ('fc1_value', 'fc2_value')
+                    or c.startswith(('fc1_member_', 'fc2_member_'))]
+    bad = pd.Series(False, index=data.index)
+    for c in columns:
+        if low is not None:
+            bad |= data[c] < low
+        if high is not None:
+            bad |= data[c] > high
+    if bad.any():
+        print(f"    Quality control ({variable} from {low} to {high}): {int((~bad).sum()):,} rows "
+              f"(removed {int(bad.sum()):,})")
+    return data[~bad]
+
+
+def select_rows(data, config, season=None, orography_type=None):
+    """The rows of the extracted data that a configuration verifies.
+
+    Period, area, coast and quality control of the configuration, and one season and terrain class
+    (None for all). Used by the pipeline and by the diagnostics, so that they have the same sample.
+    """
+    cfg = config.get('filter') or {}
+    data = filter_period(data, config['start_date'], config['end_date'])
+    area = area_filter_needed(config)
+    if area:
+        data = apply_area_filter(data, area)
+    if season:
+        data = filter_season(data, season)
+    data = filter_orography(data, orography_type, cfg)
+    data = filter_coastal(data, cfg)
+    return quality_control(data, config['variable'], cfg)
 
 
 def load_extracted_data(variable, point_data_path, start_date, end_date, steps, fc1_name, fc2_name, save_format='pandas', config=None):
@@ -138,42 +219,37 @@ def load_extracted_data(variable, point_data_path, start_date, end_date, steps, 
             # at load time we only apply filter when a single type is specified.
             if isinstance(orog_type_load, list):
                 orog_type_load = None  # handled by caller iterating orog types
-            orog_ranges_load = cfg_f.get('orography_ranges',
-                {'low': [0, 40], 'mid': [40, 120], 'high': [120, 3000]})
-            apply_orog = (orog_type_load and orog_type_load not in ('all',)
-                          and orog_type_load in orog_ranges_load)
-            apply_coastal = cfg_f.get('remove_coastal_stations', False)
-            coastal_thresh = cfg_f.get('coastal_lsm_threshold', 0.9)
+            orog_limits = orography_range(orog_type_load, cfg_f)
+            wanted_days = (config or {}).get('forecast_days')
+            wanted_lead_days = lead_time_days(cfg_f.get('lead_times'))
 
             df = None
             n_loaded = 0
             for day_file in day_files:
+                match = re.search(r'_day(\d+)\.parquet$', day_file.name)
+                if not match:
+                    continue
+                forecast_day = int(match.group(1))
+                if (wanted_days and forecast_day not in wanted_days) or \
+                        (wanted_lead_days and forecast_day not in wanted_lead_days):
+                    continue
                 df_day = pd.read_parquet(day_file)
+                df_day['forecast_day'] = forecast_day
 
-                # Extract forecast day from filename (e.g., "day1.parquet" -> 1)
-                day_match = re.search(r'day(\d+)\.parquet', day_file.name)
-                if day_match:
-                    forecast_day = int(day_match.group(1))
-                    df_day['forecast_day'] = forecast_day
-
-                # Filter by date and step if needed
                 if start_date and end_date:
-                    start_dt = datetime.strptime(start_date, '%Y-%m-%d').strftime('%Y%m%d')
-                    end_dt = datetime.strptime(end_date, '%Y-%m-%d').strftime('%Y%m%d')
-                    df_day = df_day[(df_day['date'] >= start_dt) & (df_day['date'] <= end_dt)]
+                    df_day = filter_period(df_day, start_date, end_date)
 
                 if steps:
                     df_day = df_day[df_day['step'].isin(steps)]
 
                 # ---- EARLY FILTERS (reduces rows before concat) ----
-                # Apply orography filter during load (key memory saving: ~1/3 rows per type)
-                if apply_orog and 'sdfor' in df_day.columns:
-                    lo, hi = orog_ranges_load[orog_type_load]
-                    df_day = df_day[(df_day['sdfor'] >= lo) & (df_day['sdfor'] < hi)]
+                # Terrain class (key memory saving: about 1/3 of the rows per class)
+                if orog_limits and 'sdfor' in df_day.columns:
+                    df_day = df_day[(df_day['sdfor'] >= orog_limits[0]) & (df_day['sdfor'] < orog_limits[1])]
 
-                # Apply coastal filter during load
-                if apply_coastal and 'lsm' in df_day.columns:
-                    df_day = df_day[df_day['lsm'] >= coastal_thresh]
+                # Coastal stations (same rule as filter_coastal)
+                if cfg_f.get('remove_coastal_stations', True) and 'lsm' in df_day.columns:
+                    df_day = df_day[df_day['lsm'] > cfg_f.get('coastal_lsm_threshold', 0.9)]
 
                 # ---- DTYPE OPTIMISATION (halves numeric memory) ----
                 float_cols = ['lat', 'lon', 'obs_height', 'fc1_height', 'fc2_height',
@@ -224,9 +300,7 @@ def load_extracted_data(variable, point_data_path, start_date, end_date, steps, 
             
             # Filter by date and step if needed
             if start_date and end_date:
-                start_dt = datetime.strptime(start_date, '%Y-%m-%d').strftime('%Y%m%d')
-                end_dt = datetime.strptime(end_date, '%Y-%m-%d').strftime('%Y%m%d')
-                df = df[(df['date'] >= start_dt) & (df['date'] <= end_dt)]
+                df = filter_period(df, start_date, end_date)
             
             if steps:
                 df = df[df['step'].isin(steps)]
@@ -234,69 +308,7 @@ def load_extracted_data(variable, point_data_path, start_date, end_date, steps, 
         print(f"  Loaded {len(df):,} valid forecast-observation pairs")
         return df
     
-    else:
-        # Legacy mode: load from individual .geo files
-        print("  [Legacy mode: loading individual .geo files]")
-        start_dt = datetime.strptime(start_date, '%Y-%m-%d')
-        end_dt = datetime.strptime(end_date, '%Y-%m-%d')
-        
-        all_data = []
-        current_dt = start_dt
-        
-        while current_dt <= end_dt:
-            date_str = current_dt.strftime('%Y%m%d')
-            
-            for step in steps:
-                fc1_file = point_data_path / f"{variable}_{fc1_name}_points_{date_str}_{step}.geo"
-                fc2_file = point_data_path / f"{variable}_{fc2_name}_points_{date_str}_{step}.geo"
-                obs_file = point_data_path / f"{variable}_obs_points_{date_str}_{step}.geo"
-                
-                if not (fc1_file.exists() and fc2_file.exists() and obs_file.exists()):
-                    continue
-                
-                try:
-                    fc1_gpt = mv.read(str(fc1_file))
-                    fc2_gpt = mv.read(str(fc2_file))
-                    obs_gpt = mv.read(str(obs_file))
-                    
-                    fc1_values = mv.values(fc1_gpt)
-                    fc2_values = mv.values(fc2_gpt)
-                    obs_values = mv.values(obs_gpt)
-                    fc1_lats = mv.latitudes(fc1_gpt)
-                    fc1_lons = mv.longitudes(fc1_gpt)
-                    
-                    # Get heights if available
-                    try:
-                        fc1_heights = mv.levels(fc1_gpt)
-                        obs_heights = mv.levels(obs_gpt)
-                    except:
-                        fc1_heights = [0] * len(fc1_values)
-                        obs_heights = [0] * len(obs_values)
-                    
-                    for i in range(len(fc1_values)):
-                        all_data.append({
-                            'date': date_str,
-                            'step': step,
-                            'lat': fc1_lats[i],
-                            'lon': fc1_lons[i],
-                            'fc1_value': fc1_values[i],
-                            'fc2_value': fc2_values[i],
-                            'obs_value': obs_values[i],
-                            'fc_height': fc1_heights[i] if i < len(fc1_heights) else 0,
-                            'obs_height': obs_heights[i] if i < len(obs_heights) else 0
-                        })
-                except Exception as e:
-                    pass
-            
-            current_dt += timedelta(days=1)
-        
-        df = pd.DataFrame(all_data)
-        
-        # Remove NaN values
-        df = df[~(np.isnan(df['fc1_value']) | np.isnan(df['fc2_value']) | np.isnan(df['obs_value']))]
-        
-        print(f"  Loaded {len(df)} valid forecast-observation pairs")
-        return df
+    raise ValueError(f"extract_points.save_format '{save_format}' is not supported: use 'pandas' (parquet files)")
 
 
 def apply_lapse_rate_correction(data, lapse_rate=-0.0065,
@@ -366,13 +378,8 @@ def run_step4(config, extraction_info, preprocess_settings, model_names):
     print("="*80)
     
     # Extract info from step 3
-    if isinstance(extraction_info, dict):
-        point_data_path = extraction_info['output_path']
-        save_format = extraction_info.get('save_format', 'pandas')
-    else:
-        # Legacy: just a path
-        point_data_path = extraction_info
-        save_format = 'pandas'
+    point_data_path = extraction_info['output_path']
+    save_format = extraction_info.get('save_format', 'pandas')
     
     # Load data for BOTH models
     data = load_extracted_data(
@@ -380,14 +387,12 @@ def run_step4(config, extraction_info, preprocess_settings, model_names):
         point_data_path=point_data_path,
         start_date=config['start_date'],
         end_date=config['end_date'],
-        steps=config.get('steps'),  # May be None if using forecast_days
+        steps=config.get('steps') if config.get('forecast_days') is None else None,
         fc1_name=model_names['fc1_name'],
         fc2_name=model_names['fc2_name'],
         save_format=save_format,
         config=config
     )
-    
-    original_len = len(data)
     
     # Check if lapse-rate correction was already applied during extraction
     has_uncorrected_columns = 'fc1_value_uncorrected' in data.columns
@@ -403,10 +408,15 @@ def run_step4(config, extraction_info, preprocess_settings, model_names):
             data = apply_lapse_rate_correction(data, lapse_rate)
             print(f"  Applied lapse-rate correction ({lapse_rate} K/m) to both models")
         else:
-            print(f"  ⚠️  Lapse-rate correction skipped: missing height columns (fc1_height/obs_height)")
-    elif _physical_variable(config['variable']) == '2t' and not apply_lapse:
-        print(f"  Lapse-rate correction disabled in config (lapse_rate_correction: false); using raw model heights")
+            raise ValueError("preprocess.lapse_rate_correction needs the station and model heights, which are "
+                             "not in the extracted data. Set it to false to verify without the correction.")
+    elif _physical_variable(config['variable']) == '2t' and has_uncorrected_columns:
+        print("  Lapse-rate correction disabled: using the uncorrected values stored by the extraction")
+        data = data.assign(fc1_value=data['fc1_value_uncorrected'], fc2_value=data['fc2_value_uncorrected'])
+    elif _physical_variable(config['variable']) == '2t':
+        print("  Lapse-rate correction disabled in config (lapse_rate_correction: false)")
     
+    report_missing_dates(data, config['start_date'], config['end_date'])
     print(f"\n  Initial dataset: {len(data)} rows")
     print(f"    Unique stations: {data['station_id'].nunique()}")
     print(f"    Date range: {data['date'].min()} to {data['date'].max()}")
@@ -414,155 +424,16 @@ def run_step4(config, extraction_info, preprocess_settings, model_names):
     
     cfg = config['filter']
     
-    # ========================================================================
-    # GEOGRAPHIC AREA FILTERING
-    # ========================================================================
-    # Check if area filtering was already applied during extraction
-    cfg_extract = config.get('extract_points', {})
-    area_in_extraction = cfg_extract.get('area', None)
-    
-    area_name = cfg.get('area', None)
-    if area_name and area_in_extraction and area_filter_needed(config):
-        print(f"\n  Sub-area of the extraction ({area_in_extraction}): keeping {area_name} only")
-        data = apply_area_filter(data, area_name)
-    elif area_name:
-        if area_in_extraction:
-            print(f"\n  ⚡ Area filtering already applied during extraction: {area_in_extraction}")
-            print(f"     Skipping redundant filter step (data already filtered)")
-            # If user specified different area in filter than extraction, warn them
-            if area_name != area_in_extraction:
-                print(f"  ⚠️  WARNING: You configured area='{area_name}' in filter step,")
-                print(f"     but data was extracted with area='{area_in_extraction}'.")
-                print(f"     It is not inside the extraction area. Ignoring filter setting.")
-        else:
-            # No area filter during extraction, apply it now
-            data = apply_area_filter(data, area_name)
-    elif area_in_extraction:
-        print(f"\n  ⚡ Area pre-filtered during extraction: {area_in_extraction}")
-    
-    # ========================================================================
-    # LEAD TIME FILTERING
-    # ========================================================================
-    # Filter by lead time
-    if cfg.get('lead_times'):
-        data = data[data['step'].isin(cfg['lead_times'])]
-        print(f"  Lead time filter: {len(data)} rows (from {original_len})")
-    
-    # ========================================================================
-    # SEASON FILTERING
-    # ========================================================================
-    # Filter by season (supports standard codes like DJF and custom month groups like [8,9,10,11])
-    season = cfg.get('season')
-    if season:
-        # Handle list format: take the first entry for this filter pass
-        if isinstance(season, list):
-            season = season[0] if season else None
-        
-        season_label, months = season_utils.resolve_season(season)
-        
-        if months:
-            # Extract month from date string (YYYYMMDD)
-            data['month'] = data['date'].astype(str).str[4:6].astype(int)
-            before = len(data)
-            data = data[data['month'].isin(months)]
-            print(f"\n  Season filtering ({season_label}): {len(data)} rows (removed {before - len(data)})")
-            print(f"    Months: {months}")
-            # Drop temporary month column
-            data = data.drop(columns=['month'])
-        elif season_label:
-            print(f"\n  Warning: Could not resolve season '{season}', skipping season filter")
-    
-    # ========================================================================
-    # OROGRAPHY FILTERING
-    # ========================================================================
-    if cfg.get('orography_type'):
-        orography_type = cfg['orography_type']
-        orography_ranges = cfg.get('orography_ranges', {
-            'low': [0, 40],
-            'mid': [40, 120],
-            'high': [120, 3000]
-        })
-        
-        if 'sdfor' not in data.columns:
-            print(f"  ⚠ Warning: sdfor column not found in data. Skipping orography filter.")
-        else:
-            if orography_type in orography_ranges:
-                min_sdfor, max_sdfor = orography_ranges[orography_type]
-                before = len(data)
-                data = data[(data['sdfor'] >= min_sdfor) & (data['sdfor'] < max_sdfor)]
-                print(f"  Orography filter ({orography_type}): {len(data)} rows (sdfor: {min_sdfor}-{max_sdfor}, removed {before - len(data)})")
-            else:
-                print(f"  ⚠ Unknown orography type: {orography_type}")
-    
-    # ========================================================================
-    # COASTAL STATION FILTERING (LSM threshold)
-    # ========================================================================
-    # Remove coastal stations based on land-sea mask
-    # LSM (land-sea mask) ranges from 0 (water) to 1 (land)
-    # Default threshold 0.9 keeps only stations on solid land, far from coasts
-    # Future option: set to "coastal" to keep ONLY coastal stations (lsm <= 0.9)
-    remove_coastal = cfg.get('remove_coastal_stations', True)  # Default: remove coastal
-    lsm_threshold = cfg.get('coastal_lsm_threshold', 0.9)  # Default: 0.9
-    
-    if remove_coastal:
-        if 'lsm' in data.columns:
-            before = len(data)
-            data = data[data['lsm'] > lsm_threshold]
-            removed = before - len(data)
-            if removed > 0:
-                print(f"  Coastal filter (lsm > {lsm_threshold}): {len(data)} rows (removed {removed} coastal stations, {100*removed/before:.1f}%)")
-            else:
-                print(f"  Coastal filter (lsm > {lsm_threshold}): {len(data)} rows (no coastal stations removed)")
-        else:
-            print(f"  ⚠ Warning: lsm column not found. Skipping coastal filtering.")
-    else:
-        print(f"  Coastal filter: disabled (keeping all stations including coastal)")
-    
-    # Quality control
-    # NOTE: The Gaussian mean±N·std outlier filter has been REMOVED entirely. It
-    # is statistically invalid for skewed fields (e.g. tp24), where the mean+N·std
-    # cutoff strips the genuine extreme tail — the very events we verify. The
-    # physical-validity caps below (max_valid_precipitation, temperature bounds)
-    # handle real sensor errors for all variables.
-
-    # Variable-specific quality control
-    if config['variable'] == 'tp24':
-        # Remove anomalously high precipitation observations (likely sensor errors or outliers)
-        max_precip = cfg.get('max_valid_precipitation', None)
-        if max_precip is not None:
-            before = len(data)
-            data = data[data['obs_value'] <= max_precip]
-            print(f"  Precipitation QC (max={max_precip}mm): {len(data)} rows (removed {before - len(data)})")
-    
-    if _physical_variable(config['variable']) == '2t':
-        # Remove extreme temperature outliers (likely missing data flags or sensor errors)
-        min_temp = cfg.get('min_valid_temperature', -60.0)  # Default: -60°C
-        max_temp = cfg.get('max_valid_temperature', 60.0)   # Default: +60°C
+    days = lead_time_days(cfg.get('lead_times'))
+    if days:                                # whole forecast days, as in ensemble mode
         before = len(data)
-        valid_mask = (data['obs_value'] >= min_temp) & (data['obs_value'] <= max_temp)
-        # Also filter rows where any forecast value (det or ensemble member) is out of range
-        for col in data.columns:
-            if col in ('fc1_value', 'fc2_value') or col.startswith('fc1_member_') or col.startswith('fc2_member_'):
-                valid_mask &= (data[col] >= min_temp) & (data[col] <= max_temp)
-        data = data[valid_mask]
-        removed = before - len(data)
-        if removed > 0:
-            print(f"  Temperature QC ({min_temp}°C to {max_temp}°C): {len(data)} rows (removed {removed})")
+        data = data[forecast_day_of_step(data['step']).isin(days)]
+        print(f"    Lead times {cfg['lead_times']} (forecast days {days}): {len(data):,} rows (from {before:,})")
 
-    if _physical_variable(config['variable']) == '10ff':
-        # Remove bad wind speed obs (missing-value flags often appear as very large numbers)
-        min_wind = cfg.get('min_valid_wind_speed', 0.0)
-        max_wind = cfg.get('max_valid_wind_speed', 100.0)
-        before = len(data)
-        valid_mask = (data['obs_value'] >= min_wind) & (data['obs_value'] <= max_wind)
-        for col in data.columns:
-            if col in ('fc1_value', 'fc2_value') or col.startswith('fc1_member_') or col.startswith('fc2_member_'):
-                valid_mask &= (data[col] >= min_wind) & (data[col] <= max_wind)
-        data = data[valid_mask]
-        removed = before - len(data)
-        if removed > 0:
-            print(f"  Wind speed QC ({min_wind}–{max_wind} m/s): {len(data)} rows (removed {removed})")
-    
+    data = select_rows(data, config, cfg.get('season'), cfg.get('orography_type'))
+    if len(data) == 0:
+        raise RuntimeError("No data left after the filters of step 4")
+
     print(f"\nFinal dataset: {len(data)} rows")
     print("\n✓ Step 4 complete")
     
