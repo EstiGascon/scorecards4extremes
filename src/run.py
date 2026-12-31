@@ -47,6 +47,7 @@ import areas
 import daily_aggregation
 import det_scores
 import ens_scores
+import extraction_cache
 import filter
 import plot
 import preprocess
@@ -92,6 +93,12 @@ def load_config(config_file):
         sys.exit(f"ERROR: {config_file} needs forecast_days or steps")
     if config.get('mode', 'deterministic') not in ('deterministic', 'ensemble'):
         sys.exit(f"ERROR: mode '{config['mode']}' is not valid: use deterministic or ensemble")
+    for key in ('forecast_model1', 'forecast_model2'):
+        model = config['read_data'].get(key) or {}
+        for source in ('local_grib', 'mars', 'quaver'):
+            time = (model.get(source) or {}).get('time')
+            if model.get('source') == source and time is not None and int(str(time).split(':')[0]) != 0:
+                sys.exit(f"ERROR: read_data.{key}.{source}.time is {time}: only forecasts from 00 UTC are supported")
     return config
 
 
@@ -183,7 +190,10 @@ def run_step3(config, paths, preprocess_settings):
     needed = all_days if config.get('extraction_only') else days_to_score(config)
     to_extract = all_days
     if config.get('skip_extraction_if_exists', False):
-        if all(point_data_file(config, paths, d).exists() for d in needed):
+        existing = [d for d in all_days if point_data_file(config, paths, d).exists()]
+        for day in existing:
+            extraction_cache.check_existing_file(config, point_data_file(config, paths, day))
+        if set(needed) <= set(existing):
             print("\n" + "="*80)
             print("STEP 3: EXTRACT POINT DATA")
             print("="*80)
@@ -191,24 +201,20 @@ def run_step3(config, paths, preprocess_settings):
                   f"{config['extract_points']['output_path']}")
             print("  Set skip_extraction_if_exists: false to extract them again")
             return
-        to_extract = [d for d in all_days if not point_data_file(config, paths, d).exists()]
+        to_extract = [d for d in all_days if d not in existing]
         if to_extract != all_days:
-            print(f"\n  Forecast days already extracted: {[d for d in all_days if d not in to_extract]}; "
+            print(f"\n  Forecast days already extracted: {existing}; "
                   f"to extract: {to_extract}")
 
     config_extract = restrict_to_days(config, to_extract)
-    module_name = EXTRACTION_MODULES[backend]
-    if ensemble:
-        if backend not in ('local', 'quaver_extract'):
-            raise ValueError(f"mode: ensemble is not available for backend {backend}")
-        module_name = {'local': 'extract_points_ensemble'}.get(backend, module_name)
+    if ensemble and backend not in ('local', 'quaver_extract'):
+        raise ValueError(f"mode: ensemble is not available for backend {backend}")
     try:
-        module = importlib.import_module(module_name)
+        module = importlib.import_module(EXTRACTION_MODULES[backend])
     except ImportError as e:
         raise RuntimeError(f"The extraction backend '{backend}' cannot be loaded ({e}). See the "
                            f"installation section of docs/USER_GUIDE.md.") from e
-    extract = module.run_step3_ensemble if ensemble else module.run_step3
-    extract(config_extract, paths, preprocess_settings)
+    module.run_step3(config_extract, paths, preprocess_settings)
 
     if (config['extract_points'].get('defer_merge') and config.get('extraction_only')):
         return

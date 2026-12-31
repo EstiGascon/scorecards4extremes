@@ -17,7 +17,7 @@ measure in daylight.
 """
 import pandas as pd
 
-from utils import daily_aggregation_method, forecast_day_of_step, physical_variable, step_frequency
+from utils import compute_steps, daily_aggregation_method, forecast_day_of_step, physical_variable, step_frequency
 
 GROUP = ['lat', 'lon', 'date', 'forecast_day']
 
@@ -25,6 +25,18 @@ GROUP = ['lat', 'lon', 'date', 'forecast_day']
 def is_subdaily(config):
     """True when the scores need daily values made from sub-daily steps."""
     return step_frequency(config) < 24 and not config.get('skip_daily_aggregation', False)
+
+
+def _warn_absent_steps(data, config):
+    """Print the steps of the configuration that no station has: the days have fewer values."""
+    if not (config.get('steps') or config.get('forecast_days')):
+        return
+    present = set(data['step'].unique())
+    days = {forecast_day_of_step(s) for s in present}
+    absent = [s for s in sorted({int(s) for s in compute_steps(config)[0]})
+              if s > 0 and s not in present and forecast_day_of_step(s) in days]
+    if absent:
+        print(f"    WARNING: the data have no values at steps {absent} h; the daily values are made without them")
 
 
 def aggregate_to_daily(data, threshold, config):
@@ -51,6 +63,7 @@ def aggregate_to_daily(data, threshold, config):
         print(f"    Step 0 left out of the daily values: {int(analysis.sum()):,} rows")
         data = data[~analysis]
 
+    _warn_absent_steps(data, config)
     values = [c for c in data.columns
               if c in ('obs_value', 'fc1_value', 'fc2_value', 'fc1_value_uncorrected', 'fc2_value_uncorrected')
               or c.startswith(('fc1_member_', 'fc2_member_'))]

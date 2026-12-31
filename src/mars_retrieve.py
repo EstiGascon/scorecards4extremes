@@ -30,6 +30,8 @@ import tempfile
 from pathlib import Path
 from datetime import datetime, timedelta
 
+from utils import physical_variable
+
 
 # ---------------------------------------------------------------------------
 # Parameter mapping: variable -> list of MARS/GRIB short names to retrieve
@@ -40,6 +42,7 @@ _VARIABLE_TO_PARAMS = {
     'mx2t': ['2t'],   # daily max of 6-hourly 2t (derived at scoring time)
     'mn2t': ['2t'],   # daily min of 6-hourly 2t (derived at scoring time)
     '10ff': ['10u', '10v'],
+    'mx10ff': ['10u', '10v'],   # daily max of 6-hourly 10ff
     'tp24': ['tp'],
     'tp':   ['tp'],
 }
@@ -310,11 +313,9 @@ def _run_mars(request_text):
 
 
 def _retrieve_ensemble_param(mars_cfg, param, date_str, steps, target):
-    """Retrieve one ensemble param/day as control + perturbed MARS requests,
-    tolerating a missing control member (some research experiments only
-    archive perturbed members). Concatenates whatever succeeded into
-    `target` — GRIB messages are self-delimited, so plain concatenation of
-    the two files is a valid multi-message GRIB file.
+    """Retrieve one ensemble param/day as control + perturbed MARS requests and join
+    them in `target` (GRIB messages are self-delimited, so the joined file is valid).
+    Without a complete control and perturbed forecast there is no file.
 
     Returns (ok, exit_code).
     """
@@ -323,36 +324,64 @@ def _retrieve_ensemble_param(mars_cfg, param, date_str, steps, target):
     control_req, perturbed_req = _build_ensemble_mars_requests(
         mars_cfg, param, date_str, steps, str(ctrl_tmp), str(pert_tmp))
 
-    have_ctrl = False
-    if control_req is None:
-        # control_source.mode == 'omit' — deliberately not requested.
-        pass
-    else:
-        ctrl_rc = _run_mars(control_req)
-        have_ctrl = ctrl_rc == 0 and ctrl_tmp.exists() and ctrl_tmp.stat().st_size > 0
-        if not have_ctrl:
-            print(f"      [WARN] control member unavailable for {param} {date_str} — using perturbed members only")
-            if ctrl_tmp.exists():
-                ctrl_tmp.unlink()
+    try:
+        parts = []
+        for request, file in ((control_req, ctrl_tmp), (perturbed_req, pert_tmp)):
+            if request is None:                     # control_source.mode: omit
+                continue
+            rc = _run_mars(request)
+            if rc != 0 or not file.exists() or file.stat().st_size == 0:
+                if file is ctrl_tmp:
+                    print(f"      control forecast of {param} {date_str} not retrieved. If this experiment has "
+                          f"none, set control_source: {{mode: omit}}")
+                return False, rc
+            parts.append(file)
+        with open(target, 'wb') as out:
+            for file in parts:
+                with open(file, 'rb') as f:
+                    shutil.copyfileobj(f, out)
+        return True, 0
+    finally:
+        ctrl_tmp.unlink(missing_ok=True)
+        pert_tmp.unlink(missing_ok=True)
 
-    pert_rc = _run_mars(perturbed_req)
-    have_pert = pert_rc == 0 and pert_tmp.exists() and pert_tmp.stat().st_size > 0
-    if not have_pert:
-        if pert_tmp.exists():
-            pert_tmp.unlink()
-        if ctrl_tmp.exists():
-            ctrl_tmp.unlink()
-        return False, pert_rc
 
-    with open(target, 'wb') as out:
-        if have_ctrl:
-            with open(ctrl_tmp, 'rb') as f:
-                shutil.copyfileobj(f, out)
-            ctrl_tmp.unlink()
-        with open(pert_tmp, 'rb') as f:
-            shutil.copyfileobj(f, out)
-    pert_tmp.unlink()
-    return True, 0
+# The keys that must be the same for the files of a folder. The steps and members can grow.
+_IDENTITY_KEYS = ('class', 'stream', 'expver', 'type', 'levtype', 'time', 'model', 'grid', 'interpolation',
+                  'control_source')
+
+
+def _request_record(mars_cfg, steps, mode):
+    """What a GRIB file was retrieved with, saved next to it as <file>.request.json."""
+    record = {k: mars_cfg.get(k) for k in _IDENTITY_KEYS if mars_cfg.get(k) is not None}
+    record['time'] = _norm_time(mars_cfg.get('time', '00'))
+    if mode == 'ensemble':
+        record['number'] = str(mars_cfg.get('number', '1/to/50'))
+    return json.loads(json.dumps({'keys': record, 'steps': sorted(int(s) for s in steps)}, default=str))
+
+
+def _existing_file(target, record):
+    """How an existing GRIB file serves a request: 'use', 'unknown' (no record) or 'retrieve'.
+
+    Files of the same folder retrieved with another grid, time, ... are an error: two
+    configurations would replace the files of each other.
+    """
+    if not target.exists():
+        return 'retrieve'
+    file = target.with_name(target.name + '.request.json')
+    if not file.exists():
+        return 'unknown'
+    old = json.loads(file.read_text())
+    a, b = dict(old['keys']), dict(record['keys'])
+    members = a.pop('number', None), b.pop('number', None)
+    diff = [f"{k}: {a.get(k)} -> {b.get(k)}" for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
+    if diff:
+        raise ValueError(f"{target} was retrieved with other MARS keys (file -> configuration): {'; '.join(diff)}. "
+                         f"Use another base_path for this configuration.")
+    if members[0] == members[1] and set(record['steps']) <= set(old['steps']):
+        return 'use'
+    record['steps'] = sorted(set(record['steps']) | set(old['steps']))
+    return 'retrieve'
 
 
 def retrieve_forecast(mars_cfg, variable, start_date, end_date, steps, mode='deterministic'):
@@ -363,7 +392,8 @@ def retrieve_forecast(mars_cfg, variable, start_date, end_date, steps, mode='det
     what extract_points.py / extract_points_ensemble.py look for — and returns the
     resolved directory so the caller can treat the source as 'local_grib' downstream.
 
-    Skip-if-exists (idempotent); partial files are deleted on failure.
+    Existing files are used when they have the wanted steps and members (see
+    _existing_file). A file gets its final name only when it is complete.
     """
     params = _params_for_variable(variable)
     target_dir = _resolve_target_dir(mars_cfg)
@@ -373,30 +403,38 @@ def retrieve_forecast(mars_cfg, variable, start_date, end_date, steps, mode='det
     print(f"  [mars_retrieve] target: {target_dir}")
     print(f"  [mars_retrieve] steps:  {steps}")
 
-    n_ok = n_skip = n_err = 0
+    n_ok = n_skip = n_err = n_unknown = 0
     for dt in _date_range(start_date, end_date):
         date_str = dt.strftime('%Y%m%d')
         for param in params:
             target = target_dir / f"{param}_{date_str}.grib"
-            if target.exists() and not force:
+            record = _request_record(mars_cfg, steps, mode)
+            state = 'retrieve' if force else _existing_file(target, record)
+            if state != 'retrieve':
                 n_skip += 1
+                n_unknown += state == 'unknown'
                 continue
             print(f"    [{date_str}] retrieving {param} ...")
+            partial = target.with_name(f"{target.name}.{os.getpid()}.part")
             if mode == 'ensemble':
-                ok, rc = _retrieve_ensemble_param(mars_cfg, param, date_str, steps, target)
+                ok, rc = _retrieve_ensemble_param(mars_cfg, param, date_str, record['steps'], partial)
             else:
-                req = _build_mars_request(mars_cfg, param, date_str, steps, mode, str(target))
+                req = _build_mars_request(mars_cfg, param, date_str, record['steps'], mode, str(partial))
                 rc = _run_mars(req)
-                ok = rc == 0 and target.exists()
+                ok = rc == 0 and partial.exists() and partial.stat().st_size > 0
             if ok:
+                os.replace(partial, target)
+                target.with_name(target.name + '.request.json').write_text(json.dumps(record))
                 n_ok += 1
             else:
                 n_err += 1
-                if target.exists():
-                    target.unlink()  # remove incomplete file
+                partial.unlink(missing_ok=True)
                 print(f"    [{date_str}] {param} FAILED (exit {rc})")
 
-    print(f"  [mars_retrieve] done — OK: {n_ok}  Skipped: {n_skip}  Failed: {n_err}")
+    print(f"  [mars_retrieve] done — OK: {n_ok}  Already there: {n_skip}  Failed: {n_err}")
+    if n_unknown:
+        print(f"  [mars_retrieve] NOTE: {n_unknown} existing files have no record of their MARS keys (older "
+              f"version); they are used as they are")
     if n_ok == 0 and n_skip == 0:
         raise RuntimeError(
             f"mars_retrieve: no forecast files retrieved for {variable} into {target_dir}. "
@@ -530,12 +568,8 @@ def _retrieve_obs_inproc(stvl_cfg, variable, start_date, end_date, steps, base_t
     # STVL uses 'tp' with a 24h period for tp24 accumulation obs.
     # mx2t/mn2t observations are ordinary 6-hourly 2t (daily max/min is derived
     # later at scoring time), so retrieve STVL '2t'.
-    if variable == 'tp24':
-        stvl_param = 'tp'
-    elif variable in ('mx2t', 'mn2t'):
-        stvl_param = '2t'
-    else:
-        stvl_param = variable
+    variable = physical_variable(variable)          # also the name of the files read by extract_points
+    stvl_param = 'tp' if variable == 'tp24' else variable
     stvl_period = pd.to_timedelta('24h') if variable == 'tp24' else None
 
     vdts = _valid_datetimes(start_date, end_date, steps, base_time)
@@ -567,12 +601,13 @@ def _retrieve_obs_inproc(stvl_cfg, variable, start_date, end_date, steps, base_t
             # obs files exactly (columns: stnid, latitude, longitude, level, date,
             # elevation, value_0), so extract_points.py reads it as before.
             gp = obs_fs.to_metview_geopointset()[0]
-            mv.write(str(target), gp)
+            partial = target.with_name(f".{os.getpid()}.{target.name}")
+            mv.write(str(partial), gp)
+            os.replace(partial, target)
             n_ok += 1
         except Exception as e:  # noqa: BLE001 - report and continue per cycle
             n_err += 1
-            if target.exists():
-                target.unlink()
+            target.with_name(f".{os.getpid()}.{target.name}").unlink(missing_ok=True)
             print(f"    [{vdate}{vhh}] FAILED: {e}")
 
     print(f"  [stvl_retrieve] done — OK: {n_ok}  Skipped: {n_skip}  Failed: {n_err}")

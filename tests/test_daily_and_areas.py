@@ -132,3 +132,9 @@ def test_missing_climatology_month_is_an_error(tmp_path):
     clim['allow_missing_months'] = True
     values, _ = threshold.run_step5(config, data)
     assert values[0] == 12. and np.isnan(values[1])
+
+
+def test_absent_steps_are_reported(capsys):
+    aggregate_to_daily(_data([6, 12, 24, 30, 36, 42, 48], range(7)), None,
+                       {'variable': 'mx2t', 'forecast_days': [1, 2, 3], 'lead_time_frequency': 6})
+    assert 'no values at steps [18] h' in capsys.readouterr().out

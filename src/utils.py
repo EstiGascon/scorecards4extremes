@@ -79,6 +79,35 @@ def station_key(data):
     return data[['lat', 'lon']].astype('float64').round(3).groupby(['lat', 'lon'], sort=False).ngroup()
 
 
+def unit_factor(config, model_key):
+    """Factor from the unit of a model to the unit of the scores (read_data.<model>.unit_conversion_factor).
+
+    Default: 1000 for precipitation (GRIB files in m, scores in mm) and 1 for the other variables.
+    """
+    default = 1000.0 if config['variable'] in ('tp24', 'tp') else 1.0
+    value = config['read_data'][model_key].get('unit_conversion_factor')
+    return default if value is None else float(value)
+
+
+def member_count(config, model_key):
+    """Number of perturbed members of a model: `n_members` of the model, else its MARS `number`
+    (1/to/N), else ensemble.n_members, else 50."""
+    model = config['read_data'][model_key]
+    if model.get('n_members') is not None:
+        return int(model['n_members'])
+    number = str((model.get(model.get('source')) or {}).get('number') or '')
+    if number.lower().startswith('1/to/') and number.count('/') == 2:
+        return int(number.split('/')[-1])
+    return int((config.get('ensemble') or {}).get('n_members', 50))
+
+
+def has_control(config, model_key):
+    """True when the control forecast of a model is used as member 0."""
+    model = config['read_data'][model_key]
+    source = (model.get(model.get('source')) or {}).get('control_source') or model.get('control_source') or {}
+    return bool((config.get('ensemble') or {}).get('include_control', True)) and source.get('mode') != 'omit'
+
+
 def compute_steps(config):
     """
     Derive the list of forecast lead-time steps (hours) a config needs.

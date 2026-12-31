@@ -177,7 +177,7 @@ def test_only_the_missing_days_are_extracted(tmp_path, monkeypatch):
     def run_step3_ensemble(config, paths, settings):
         asked.append(config['forecast_days'])
         _extraction(tmp_path / 'ext', 'ensemble', days=config['forecast_days'])
-    monkeypatch.setitem(sys.modules, 'quaver_extract', types.SimpleNamespace(run_step3_ensemble=run_step3_ensemble))
+    monkeypatch.setitem(sys.modules, 'quaver_extract', types.SimpleNamespace(run_step3=run_step3_ensemble))
     _run(tmp_path, _config(tmp_path, 'ensemble'), monkeypatch)
     assert asked == [[2]] and _scores(tmp_path)['forecast_day'].tolist() == [1, 2]
 

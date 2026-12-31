@@ -2,9 +2,10 @@
 STEP 2: PRE-PROCESS DATA
 =========================
 Variable-specific preprocessing:
-  - 10ff: Calculate wind speed from u/v components
-  - 2t: Apply lapse-rate correction
-  - tp24: Compute 24h accumulation
+  - 10ff: wind speed from the u/v components
+  - 2t: lapse-rate correction to the station height
+  - tp24: 24 h accumulation
+This step reads the options; the calculations are made during the extraction and the loading.
 """
 from utils import physical_variable as _physical_variable
 
@@ -19,7 +20,7 @@ def run_step2(config, paths):
     print("="*80)
     
     variable = config['variable']
-    cfg = config['preprocess']
+    cfg = config.get('preprocess') or {}
     
     print(f"\nVariable: {variable}")
     
@@ -36,18 +37,14 @@ def run_step2(config, paths):
         preprocess_settings['lapse_rate'] = lapse_rate
     
     elif _physical_variable(variable) == '10ff':
-        if cfg.get('wind_speed_from_components', False):
-            print(f"  → Wind speed will be calculated from u/v components")
-            preprocess_settings['calculate_wind_speed'] = True
-        else:
-            print(f"  → Wind speed will be read directly")
-            preprocess_settings['calculate_wind_speed'] = False
-    
+        print("  → Wind speed is calculated from 10u and 10v at the stations")
+
     elif variable == 'tp24':
         period = cfg.get('precipitation_accumulation_hours', 24)
-        print(f"  → {period}h accumulation will be computed")
-        preprocess_settings['accumulation_period'] = period
-    
+        if period != 24:
+            raise ValueError(f"preprocess.precipitation_accumulation_hours is {period}: tp24 is a 24 h total")
+        print("  → 24 h totals from the difference between two steps")
+
     print("\n✓ Step 2 complete")
     
     return preprocess_settings

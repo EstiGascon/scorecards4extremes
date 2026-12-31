@@ -26,6 +26,9 @@ import pandas as pd
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "src"))
+
+import extraction_cache  # noqa: E402
 CHUNK_CONFIG_DIR = REPO_ROOT / "configs" / "_chunks"
 
 
@@ -96,57 +99,46 @@ def cmd_split(args):
 
 
 def cmd_merge(args):
-    base_config_path = Path(args.config)
-    base_name = base_config_path.stem
-    config = _load(base_config_path)
+    config = _load(args.config)
+    name1 = config["read_data"]["forecast_model1"]["name"]
+    name2 = config["read_data"]["forecast_model2"]["name"]
+    base = f"{config['variable']}_{name1}_vs_{name2}" + ("_ens" if config.get("mode") == "ensemble" else "")
+    output_path = Path(config["extract_points"]["output_path"])
 
-    variable = config["variable"]
-    fc1_name = config["read_data"]["forecast_model1"]["name"]
-    fc2_name = config["read_data"]["forecast_model2"]["name"]
-    is_ensemble = config.get("mode") == "ensemble"
-    filename_base = f"{variable}_{fc1_name}_vs_{fc2_name}" + ("_ens" if is_ensemble else "")
+    chunk_dirs = [Path(f"{output_path}_chunk{i}") for i in range(args.n_chunks)]
+    files = {d: {int(p.stem.rsplit("_day", 1)[1]): p for p in d.glob(f"{base}_day*.parquet")} for d in chunk_dirs}
+    empty = [str(d) for d in chunk_dirs if not files[d]]
+    if empty:
+        sys.exit("No extracted files in:\n  " + "\n  ".join(empty) + "\nNothing was merged.")
+    days = sorted(set().union(*files.values()))
+    absent = [f"{d} day {day}" for d in chunk_dirs for day in days if day not in files[d]]
+    if absent:
+        sys.exit("Forecast days missing in some chunks:\n  " + "\n  ".join(absent) + "\nNothing was merged.")
 
-    base_output_path = Path(config["extract_points"]["output_path"])
-    base_output_path.mkdir(parents=True, exist_ok=True)
+    # The same date in two chunks (chunks of an earlier split) would be counted twice
+    dates = {d: set(pd.read_parquet(files[d][days[0]], columns=["date"])["date"].astype(str)) for d in chunk_dirs}
+    for i, a in enumerate(chunk_dirs):
+        for b in chunk_dirs[i + 1:]:
+            if dates[a] & dates[b]:
+                sys.exit(f"{a} and {b} have {len(dates[a] & dates[b])} dates in common. Nothing was merged.")
 
-    # Leftover per-date cache in the base dir itself, e.g. from an earlier
-    # un-chunked run that was interrupted (killed/timed out) before it could
-    # merge. Not deleted by this script — merge is additive/idempotent.
-    base_tmp_dir = base_output_path / "_tmp"
+    stored = [extraction_cache.file_settings(files[d][days[0]]) for d in chunk_dirs]
+    metadata = None
+    if all(stored):
+        for d, s in zip(chunk_dirs, stored):
+            diff = extraction_cache.differences(stored[0]["settings"], s["settings"])
+            if diff:
+                sys.exit(f"{d} was extracted with other settings than {chunk_dirs[0]}:\n  " + "\n  ".join(diff))
+        metadata = {"settings": stored[0]["settings"],
+                    "dates": sorted(x for s in stored for x in s["dates"]),
+                    "missing_dates": sorted(x for s in stored for x in s["missing_dates"])}
 
-    chunk_dirs = [Path(f"{config['extract_points']['output_path']}_chunk{i}")
-                  for i in range(args.n_chunks)]
-    chunk_dirs = [d for d in chunk_dirs if d.exists()]
-    if not chunk_dirs and not base_tmp_dir.exists():
-        print(f"No chunk directories or base _tmp cache found for {base_name} — nothing to merge.")
-        return
-
-    forecast_days = sorted({
-        int(p.stem.split("_day")[-1])
-        for d in chunk_dirs
-        for p in d.glob(f"{filename_base}_day*.parquet")
-    } | ({
-        int(p.stem.split("_day")[-1])
-        for p in base_tmp_dir.glob("*_day*.parquet")
-    } if base_tmp_dir.exists() else set()))
-    if not forecast_days:
-        print("No per-day parquet files found in any chunk directory or base _tmp cache.")
-        return
-
-    for day in forecast_days:
-        parts = [d / f"{filename_base}_day{day}.parquet" for d in chunk_dirs]
-        parts = [p for p in parts if p.exists()]
-        if base_tmp_dir.exists():
-            parts += sorted(base_tmp_dir.glob(f"*_day{day}.parquet"))
-        if not parts:
-            continue
-        df = pd.concat([pd.read_parquet(p) for p in parts], ignore_index=True)
-        final_file = base_output_path / f"{filename_base}_day{day}.parquet"
-        df.to_parquet(final_file, compression="snappy", index=False)
-        print(f"  merged day{day}: {len(parts)} source file(s) -> {len(df):,} rows -> {final_file}")
-
-    print(f"\n✓ Merge complete: {len(forecast_days)} forecast-day file(s) written to {base_output_path}")
-    print("  (chunk dirs and base _tmp cache left in place — remove manually once verified)")
+    output_path.mkdir(parents=True, exist_ok=True)
+    for day in days:
+        final = output_path / f"{base}_day{day}.parquet"
+        rows = extraction_cache.merge_files([files[d][day] for d in chunk_dirs], final, metadata)
+        print(f"  day {day}: {len(chunk_dirs)} chunks, {rows:,} rows -> {final}")
+    print("The chunk folders are kept; remove them when the result has been checked.")
 
 
 def main():
@@ -158,9 +150,7 @@ def main():
     p_split.add_argument("--n-chunks", type=int, default=4)
     p_split.add_argument("--submit", action="store_true", help="sbatch each chunk config immediately")
     p_split.add_argument("--resume-from", default=None,
-                          help="Only chunk the remaining range [resume-from, end_date] "
-                               "(use when the base output_path already has a partial "
-                               "_tmp cache from an earlier interrupted run)")
+                          help="Only the dates from this one to the end of the period")
     p_split.set_defaults(func=cmd_split)
 
     p_merge = sub.add_parser("merge", help="Merge completed chunk extraction outputs into the base output_path")
