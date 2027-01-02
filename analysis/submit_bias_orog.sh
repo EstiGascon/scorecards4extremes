@@ -5,14 +5,13 @@
 #SBATCH --time=02:00:00
 #SBATCH --mem=64G
 #SBATCH --cpus-per-task=1
-#SBATCH --chdir=
 
 # ==============================================================================
 # Batch submission for analyse_bias_orog.py
 # ==============================================================================
 # Usage:
 #   sbatch --export=CONFIG=<yaml>,SEASON=DJF,OROG=complex,OUTPUT=<dir> \
-#       submit_bias_orog.sh
+#       analysis/submit_bias_orog.sh
 #
 # Required:
 #   CONFIG   — YAML config file path
