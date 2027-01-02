@@ -5,7 +5,6 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=128G
 #SBATCH --cpus-per-task=12
-#SBATCH --chdir=/home/moeg/scorecards4extremes
 
 # ==============================================================================
 # Batch submission script for scorecards4extremes on ECMWF
@@ -26,6 +25,7 @@ echo "Memory requested: 64GB"
 echo ""
 
 # Get config file from command line argument or SLURM array
+[[ -f run.py ]] || { echo "Submit this job from the main folder of the repository (the one with run.py)"; exit 2; }
 CONFIG=${1:?'Usage: sbatch submit_job.sh <config_file.yaml>'}
 
 # Minimal setup (avoid verbose output that might buffer)
@@ -53,7 +53,7 @@ export ODC_DIR="${_TB}"
 
 # Activate the project virtualenv — provides metview Python bindings (pip installed),
 # scores, xarray, and all other packages.
-source "/home/moeg/scorecards4extremes/.venv/bin/activate"
+source .venv/bin/activate
 
 # vtb (ECMWF-internal toolbox) — needed by mars_retrieve.py for STVL observation
 # retrieval (observation_source: stvl) and quaver forecast retrieval. The vtb
@@ -63,7 +63,7 @@ source "/home/moeg/scorecards4extremes/.venv/bin/activate"
 # deps installed: python-magic, jsonschema, psycopg[binary]) via S4E_VTB_PYTHON,
 # and put the matching vtb build on PYTHONPATH so the subprocess (which inherits
 # this environment) can import it.
-export S4E_VTB_PYTHON="/home/moeg/scorecards4extremes/.venv/bin/python3"
+export S4E_VTB_PYTHON="$PWD/.venv/bin/python3"
 export PYTHONPATH="/usr/local/apps/vtb/1.3.3/lib/python3.12/site-packages:${PYTHONPATH}"
 
 echo ""

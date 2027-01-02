@@ -9,7 +9,7 @@
 3. [Runtime Estimates](#3-runtime-estimates)
 4. [Storage Requirements](#4-storage-requirements)
 5. [Incremental Restart Strategy](#5-incremental-restart-strategy)
-6. [Parallelism and Worker Limits](#6-parallelism-and-worker-limits)
+6. [Parallelism and memory](#6-parallelism-and-memory)
 7. [Bootstrap Cost](#7-bootstrap-cost)
 8. [ECMWF HPC Environment](#8-ecmwf-hpc-environment)
 
@@ -155,13 +155,10 @@ Long ensemble extraction jobs will be killed at the 48 h wall-time limit before 
 
 ### Per-date `_tmp/` cache (extraction)
 
-During ensemble extraction, each completed date is written to:
+In both modes, each completed date is written to `{extract_points.output_path}/_tmp/`, one file per forecast
+day, with a file `<date>.done` when the date is complete.
 
-```
-{extract_points.output_path}/_tmp/YYYY-MM-DD.parquet
-```
-
-On the next submission, already-present dates are detected and **skipped automatically** without re-reading GRIB files. The job resumes from where it left off.
+On the next submission, the completed dates are **skipped automatically** without reading the GRIB files again. A folder `_tmp/` made with other settings (models, steps, members, area, …) is an error.
 
 No config changes are needed between submissions. Simply resubmit:
 
@@ -171,7 +168,7 @@ sbatch scripts/submit_job.sh my_run.yaml
 
 ### Score CSV skip (scoring)
 
-If score CSVs already exist and `skip_scoring_if_exists: true`, the entire scoring step is bypassed. Use this to replot or adjust bootstrap without re-running all scoring:
+With `skip_scoring_if_exists: true` the saved scores are used and only the plots are made. The scores must have been made with the same settings, including those of the bootstrap; otherwise the run stops with the list of differences:
 
 ```yaml
 skip_extraction_if_exists: true
@@ -188,23 +185,15 @@ skip_scoring_if_exists:    true
 
 ---
 
-## 6. Parallelism and Worker Limits
+## 6. Parallelism and memory
 
-### CPUs and workers
+The extraction works one date after another and the scoring one forecast day after another, in a single process. To
+extract a long period faster, divide it into chunks that run as separate jobs
+([USER_GUIDE.md § 15](USER_GUIDE.md#15-batch-submission-on-ecmwf-hpc)).
 
-The ensemble scoring step (`src/ens_scores.py`) uses Python's `ProcessPoolExecutor` with a **hard cap of 4 workers**, regardless of the number of CPUs available. This prevents memory exhaustion when many members are loaded simultaneously.
-
-The extraction step (`src/extract_points_ensemble.py`) uses sequential per-date processing (no parallelism within the step), but multiple steps within a date are processed in parallel.
-
-### Memory per worker
-
-Each worker holds one date's worth of ensemble data in memory:
-- 2 models × 50 members × 40 steps × N_stations (typically 10,000–30,000 for Europe)
-- float32: ~4 bytes per value
-- Typical: ~300 MB per worker at 40 steps, 50 members, 20,000 stations
-- With 4 workers: ~1.2 GB for workers, plus overhead → 4–8 GB for scoring
-
-The 128 GB allocation is driven primarily by the extraction step.
+The memory is determined by the data of one forecast day of the whole period during the scoring: number of station values ×
+members of both models × 4 bytes. For example 250 dates × 10,000 stations × 4 steps × 100 members ≈ 4 GB, and
+several times more during the calculation of the scores.
 
 ---
 

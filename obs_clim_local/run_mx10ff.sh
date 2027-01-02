@@ -2,8 +2,8 @@
 #SBATCH --mem=32G
 #SBATCH --time=12:00:00
 #SBATCH --job-name=obsclim_mx10ff
-#SBATCH --output=/home/moeg/scorecards4extremes/obs_clim_local/obsclim_mx10ff_%j.out
-#SBATCH --error=/home/moeg/scorecards4extremes/obs_clim_local/obsclim_mx10ff_%j.err
+#SBATCH --output=obsclim_mx10ff_%j.out
+#SBATCH --error=obsclim_mx10ff_%j.err
 
 # Observation climatology of the DAILY MAXIMUM 10 m wind speed (mx10ff), built from
 # the daily max of the 6-hourly STVL 10ff observations (consistent with how mx10ff
@@ -11,7 +11,7 @@
 # Produces clim_mx10ff_1_MM_20years_2005_2024_65 / climmean_mx10ff_*.
 
 set -u
-DIR=/home/moeg/scorecards4extremes/obs_clim_local
+DIR=$PWD    # submit the job from this folder
 module load ecmwf-toolbox
 export METVIEW_PYTHON_START_TIMEOUT=60
 

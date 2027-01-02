@@ -45,11 +45,10 @@
 set -u
 
 # Repo root. SLURM copies the batch script to a spool dir, so BASH_SOURCE is
-# unreliable here; use the submit directory (sbatch is run from the repo root),
-# with an absolute fallback.
-REPO_ROOT="${SLURM_SUBMIT_DIR:-/home/moeg/scorecards4extremes}"
+# unreliable here; use the submit directory (sbatch is run from the repo root).
+REPO_ROOT="${SLURM_SUBMIT_DIR:-$PWD}"
 if [[ ! -f "$REPO_ROOT/diagnostics/qq/plot_qq_ens.py" ]]; then
-    REPO_ROOT="/home/moeg/scorecards4extremes"
+    REPO_ROOT="$PWD"
 fi
 cd "$REPO_ROOT" || exit 1
 

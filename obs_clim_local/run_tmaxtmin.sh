@@ -12,7 +12,7 @@
 # Overwrites existing clim_tmax_* / clim_tmin_* / climmean_* files.
 # ============================================================
 
-DIR=/home/moeg/scorecards4extremes/obs_clim_local
+DIR=$PWD    # submit the job from this folder
 
 # ---- 2-metre maximum temperature (tmax) ----
 for mm in 01 02 03 04 05 06 07 08 09 10 11 12; do

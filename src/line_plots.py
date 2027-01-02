@@ -29,6 +29,8 @@ import matplotlib
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from utils import format_threshold_string, lead_time_days
+
 # Shared diagnostics style (colourblind-safe palette); applied inside an
 # rc_context so the global matplotlib state of the pipeline is not changed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "diagnostics"))
@@ -79,17 +81,9 @@ def parse_filename(path: Path, variable: str | None = None):
 
 
 def _restrict_lead_times(df: pd.DataFrame, lead_times) -> pd.DataFrame:
-    """Keep the forecast days named by filter.lead_times (hours).
-
-    Same positional mapping as plot._filter_by_leadtime_to_allowed_days: the
-    Nth smallest lead_time present is forecast day N.
-    """
-    if not lead_times or df.empty or "lead_time" not in df.columns:
-        return df
-    days = sorted({int(h) // 24 for h in lead_times})
-    lts = sorted(df["lead_time"].unique())
-    keep = {lts[d - 1] for d in days if 1 <= d <= len(lts)}
-    return df[df["lead_time"].isin(keep)].reset_index(drop=True)
+    """Keep the forecast days of filter.lead_times (hours)."""
+    days = lead_time_days(lead_times)
+    return df if not days else df[df["forecast_day"].isin(days)].reset_index(drop=True)
 
 
 def _forecast_event_rate(df: pd.DataFrame, m: str) -> pd.Series:
@@ -308,6 +302,11 @@ def plot_vs_season(df, score, names, title, days):
                  lambda d: f"Day {int(d)}", x_of)
 
 
+def _area_name(config):
+    area = (config.get("filter") or {}).get("area") or (config.get("extract_points") or {}).get("area")
+    return area if area is None or isinstance(area, str) else "custom area"
+
+
 def _title(score, var, thr, area):
     return " | ".join(str(p) for p in (score, var, thr and f"thr={thr}", area) if p)
 
@@ -359,8 +358,6 @@ def run_from_results(config, results_list, output_dir, model_names):
         scores: [twCRPS, BSS, ...]    # default: DEFAULT_SCORES[mode]; "all" = every score
         season_plot_days: [1, 3, 5]   # columns of the score-vs-season figure
     """
-    from utils import format_threshold_string
-
     pcfg = config.get("plot", {}) or {}
     lcfg = pcfg.get("line_plots", {}) or {}
     if not lcfg.get("enabled", True):
@@ -373,7 +370,7 @@ def run_from_results(config, results_list, output_dir, model_names):
     outdir = Path(output_dir) / "line_plots"
     written = make_line_plots(
         df, names, outdir, scores=lcfg.get("scores"), mode=config.get("mode"),
-        area=(config.get("filter") or {}).get("area"),
+        area=_area_name(config),
         season_plot_days=lcfg.get("season_plot_days"),
         fmt=pcfg.get("format", "png"), dpi=pcfg.get("dpi", 150))
     print(f"\n  Line plots: {len(written)} figures in {outdir}")

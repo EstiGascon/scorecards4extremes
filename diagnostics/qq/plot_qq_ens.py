@@ -68,6 +68,7 @@ _REPO = _DIAG.parent                               # repository root
 for _p in (_REPO, _REPO / "src", _DIAG, _HERE):
     sys.path.insert(0, str(_p))
 import _style
+from filter import apply_area_filter, area_filter_needed
 
 # Reuse the constants and config helpers from the deterministic tool so the two
 # stay in lock-step (same variable labels, seasons, orography bins, areas and
@@ -77,7 +78,6 @@ from plot_qq import (  # noqa: E402
     VARIABLE_LABELS,
     SEASON_MONTHS,
     OROGRAPHY_RANGES,
-    AREAS,
     load_config,
     get_model_names,
     get_threshold_from_config,
@@ -277,13 +277,9 @@ def filter_chunk(
     only physical validity caps are.
     """
     # -- Geographic area -----------------------------------------------------
-    area_name = config.get("filter", {}).get("area")
-    if area_name and area_name in AREAS:
-        lat_north, lon_west, lat_south, lon_east = AREAS[area_name]
-        df = df[
-            (df["lat"] >= lat_south) & (df["lat"] <= lat_north) &
-            (df["lon"] >= lon_west) & (df["lon"] <= lon_east)
-        ]
+    area = area_filter_needed(config)
+    if area:
+        df = apply_area_filter(df, area)
 
     # -- Date range ----------------------------------------------------------
     sd = start_date or config.get("start_date")

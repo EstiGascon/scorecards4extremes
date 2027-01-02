@@ -52,7 +52,7 @@ preprocess:
 # STEP 3: EXTRACT POINT DATA (reuse extraction from fixed30 run)
 # ============================================================================
 extract_points:
-  output_path: "/perm/moeg/scorecards4extremes/extracted_points/tp24_local_fixed30_j5vo_j5zr"
+  output_path: "./extracted_points/tp24_local_fixed30_j5vo_j5zr"
   save_format: "pandas"
   area: "europe"
 

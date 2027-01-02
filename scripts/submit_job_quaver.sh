@@ -5,7 +5,6 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=128G
 #SBATCH --cpus-per-task=12
-#SBATCH --chdir=/home/moeg/scorecards4extremes
 
 # ==============================================================================
 # Batch submission for scorecards4extremes — QUAVER / VTB extraction backend
@@ -25,6 +24,7 @@ echo "Node: $HOSTNAME"
 echo "Start time: $(date)"
 echo ""
 
+[[ -f run.py ]] || { echo "Submit this job from the main folder of the repository (the one with run.py)"; exit 2; }
 CONFIG=${1:?'Usage: sbatch submit_job_quaver.sh <config_file.yaml>'}
 
 # Minimal setup (avoid verbose output that might buffer)
@@ -51,7 +51,7 @@ export ODC_DIR="${_TB}"
 # Project virtualenv (python 3.12): provides metview bindings, scores, xarray,
 # pandas, pyyaml, plus the vtb runtime deps installed into it
 # (python-magic, jsonschema, psycopg[binary]).
-source "/home/moeg/scorecards4extremes/.venv/bin/activate"
+source .venv/bin/activate
 
 # vtb (VTB / quaver toolbox) — python 3.12 build, matches the venv interpreter.
 export PYTHONPATH="/usr/local/apps/vtb/1.3.3/lib/python3.12/site-packages:${PYTHONPATH}"
@@ -119,7 +119,7 @@ if [[ $exit_code -ne 0 && $S4E_RETRY_COUNT -lt $S4E_MAX_RETRIES ]]; then
     next_retry=$((S4E_RETRY_COUNT + 1))
     echo "Non-zero exit — auto-resubmitting (retry ${next_retry}/${S4E_MAX_RETRIES})..."
     sbatch --export=ALL,S4E_RETRY_COUNT=${next_retry} \
-        /home/moeg/scorecards4extremes/scripts/submit_job_quaver.sh "$CONFIG"
+        scripts/submit_job_quaver.sh "$CONFIG"
 fi
 
 exit $exit_code

@@ -4,7 +4,7 @@
 Each sub-scorecard has the columns NH FLAT | NH HILLY | NH COMPLEX | TROPICS
 (rows = forecast day 1-10), drawn from the scores_by_leadtime CSVs of the
 ocean-coupling ensemble runs (configs/ensemble/*vsctrl_FebAug2026_*.yaml).
-Colours, colour limit and significance boxes follow plot.create_smooth_multicolumn_heatmap:
+Colours, colour limit and significance boxes follow plot.draw_scorecard:
 cell value = (score_exp - score_control) / score_control * 100 (lower-is-better scores:
 twCRPS, Brier, fCRPS, twQS, ...), so negative
 (blue) means the experiment is better; a black box marks a significant difference.
@@ -39,7 +39,7 @@ COLUMNS = [("nhextrop", "flat", "NH\nFLAT"), ("nhextrop", "hilly", "NH\nHILLY"),
 DAYS = list(range(1, 11))
 COLOR_LIMIT = 30.0  # % — colour bar runs from -30 to +30 in every figure
 
-# Error-score palette of plot.create_smooth_multicolumn_heatmap (blue = model 2 better)
+# Error-score palette of plot.draw_scorecard (blue = model 2 better)
 PALETTE = ["#0044cf", "#274ed3", "#3a5ad6", "#4865da", "#546fdd", "#5f7be1",
            "#6886e4", "#7291e7", "#7a9ceb", "#83a8ee", "#8ab3f1", "#92c0f4",
            "#99ccf7", "#a0d8fa", "#a7e4fd", "#d3d3d3",

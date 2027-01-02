@@ -79,6 +79,8 @@ from case_studies.case_study_utils import (
     resolve_domain,
     aggregate_subdaily_to_daily,
 )
+from areas import NAMED_AREAS as AREAS  # noqa: E402  (src/ is on the path since case_study_utils)
+from filter import select_rows  # noqa: E402
 
 
 # ─── Constants ────────────────────────────────────────────────────────────────
@@ -150,15 +152,6 @@ def _load_custom_zoom_regions(path=Path(__file__).parent / "custom_areas.yaml"):
 
 
 ZOOM_REGIONS.update(_load_custom_zoom_regions())
-
-# Predefined geographic areas [North, West, South, East] — MUST mirror filter.py.
-# Used for data-level filtering only (NOT the map extent, which is set via --zoom).
-AREAS = {
-    "europe":          [68, -15, 27, 50],
-    "nh_extratropics": [90, -180, 20, 180],
-    "tropics":         [20, -180, -20, 180],
-    "north_america":   [85, -158, 10, -50],
-}
 
 # Active extent — overridden at startup when --zoom is passed
 _ACTIVE_LON = list(EUROPE_LON)
@@ -241,28 +234,10 @@ def load_date_slice(config: dict, date_str: str, day: int,
     df = df[df["date"].astype(str) == str(date_str)]
     if df.empty:
         raise ValueError(f"Date {date_str} not found in day-{day} parquet")
-    # Geographic area filter (config-driven, mirrors filter.py)
-    area_name = config.get("filter", {}).get("area")
-    if area_name:
-        if area_name in AREAS:
-            lat_north, lon_west, lat_south, lon_east = AREAS[area_name]
-            df = df[(df["lat"] >= lat_south) & (df["lat"] <= lat_north) &
-                    (df["lon"] >= lon_west) & (df["lon"] <= lon_east)]
-        else:
-            print(f"  Warning: Unknown area '{area_name}', skipping area filter")
-    # Season filter
-    if season:
-        month_map = {"DJF": {12,1,2}, "MAM": {3,4,5},
-                     "JJA": {6,7,8},  "SON": {9,10,11}}
-        months = month_map.get(season.upper(), set())
-        m = int(str(date_str)[4:6])
-        if months and m not in months:
-            raise ValueError(f"Date {date_str} not in season {season}")
-    # Orog filter
-    if orog and "sdfor" in df.columns:
-        ranges = (config.get("filter", {}).get("orography_ranges", {}))
-        lo, hi = ranges.get(orog, {"low":(0,40),"mid":(40,120),"high":(120,9999)}.get(orog,(0,9999)))
-        df = df[(df["sdfor"] >= lo) & (df["sdfor"] <= hi)]
+    config = {**config, "start_date": date_str, "end_date": date_str}
+    df = select_rows(df, config, season, orog)
+    if df.empty:
+        raise ValueError(f"No data left for {date_str} after the filters (season {season}, terrain {orog})")
     # Collapse sub-daily steps to the daily statistic (max for mx2t) so the maps
     # and counts match the scorecard rather than showing each 6-hourly step.
     df = aggregate_subdaily_to_daily(df, config)

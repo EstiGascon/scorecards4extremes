@@ -77,8 +77,8 @@ import _style  # noqa: E402
 from ens_scores import (calculate_ensemble_scores, add_climatology_reference,  # noqa: E402
                         _TW_QS_ALPHAS, _alpha_label)
 import threshold as _thr_module  # noqa: E402  (src/threshold.py)
-from run import _aggregate_to_daily_mean  # noqa: E402  (exact pipeline daily aggregation)
-import season_utils  # noqa: E402
+from daily_aggregation import daily_values  # noqa: E402
+from filter import select_rows  # noqa: E402
 from utils import physical_variable  # noqa: E402
 
 warnings.filterwarnings("ignore")
@@ -108,12 +108,6 @@ SEASON_MONTHS = {
 OROG_FALLBACK = {"low": (0, 40), "flat": (0, 40),
                  "mid": (40, 120), "hilly": (40, 120),
                  "high": (120, 3000), "complex": (120, 3000)}
-
-AREAS = {
-    "europe":          [68, -15, 27, 50],
-    "nh_extratropics": [90, -180, 20, 180],
-    "tropics":         [20, -180, -20, 180],
-}
 
 C1, C2, COBS = _style.C_FC1, _style.C_FC2, _style.C_OBS
 C_HIT, C_MISS, C_FA = _style.C_HIT, _style.C_MISS, _style.C_FA
@@ -160,48 +154,9 @@ def find_parquet(config, day):
 
 
 def filter_ensemble(df, config, season, orog_range):
-    """Apply the pipeline's ENSEMBLE-path filters (run.py, streaming ensemble
-    loop) to one batch, in the same order: area (only if the extraction was not
-    already area-limited), coastal stations, physical-bounds QC (obs + every
-    member; 2t/mx2t/mn2t), tp24 cap, then season and orography.
-    """
-    cfg = config.get("filter", {}) or {}
-    var = config.get("variable", "")
-    member_cols = [c for c in df.columns
-                   if c.startswith("fc1_member_") or c.startswith("fc2_member_")]
-
-    # Area and coastal filters (as run.py's ensemble path)
-    if cfg.get("area") and not config.get("extract_points", {}).get("area"):
-        import filter as _filter_mod
-        df = _filter_mod.apply_area_filter(df, cfg["area"])
-    if cfg.get("remove_coastal_stations", True) and "lsm" in df.columns:
-        df = df[df["lsm"] > cfg.get("coastal_lsm_threshold", 0.9)]
-
-    # Physical-bounds QC on the observation AND every member (matches run.py).
-    if physical_variable(var) == "2t":
-        lo_t = cfg.get("min_valid_temperature", -60.0)
-        hi_t = cfg.get("max_valid_temperature", 60.0)
-        vm = (df["obs_value"] >= lo_t) & (df["obs_value"] <= hi_t)
-        for c in member_cols:
-            vm &= (df[c] >= lo_t) & (df[c] <= hi_t)
-        df = df[vm]
-    elif var == "tp24":
-        mx = cfg.get("max_valid_precipitation")
-        if mx is not None:
-            df = df[df["obs_value"] <= mx]
-
-    # Season
-    _, months = season_utils.resolve_season(season)
-    if months and "date" in df.columns:
-        dm = pd.to_datetime(df["date"], format="%Y%m%d").dt.month
-        df = df[dm.isin(months)]
-
-    # Orography
-    lo, hi = orog_range
-    if "sdfor" in df.columns:
-        df = df[(df["sdfor"] >= lo) & (df["sdfor"] < hi)]
-
-    return df
+    """The rows verified by the scorecard, in the terrain band orog_range (m of sdfor)."""
+    cfg = dict(config.get("filter") or {}, orography_ranges={"selected": list(orog_range)})
+    return select_rows(df, {**config, "filter": cfg}, season, "selected")
 
 
 def load_and_filter(parquet_path, config, season, orog_range, batch_size=100_000):
@@ -230,14 +185,12 @@ def load_and_filter(parquet_path, config, season, orog_range, batch_size=100_000
 
 
 def prepare_daily(config, subdaily, model_names):
-    """Reproduce run.py's local_obs_climatology order EXACTLY:
-    Step 5 threshold on sub-daily → Step 5b daily aggregation → keep valid-threshold
-    rows (the same subset _process_single_day scores).
+    """Daily values and thresholds as in the pipeline; only the rows with a threshold are kept.
 
     Returns (daily_df with `_obs_threshold` column, thr_arr, event_type).
     """
-    thr, event_type = _thr_module.run_step5(config, subdaily)
-    daily, thr2 = _aggregate_to_daily_mean(subdaily, thr, model_names, config)
+    daily, _ = daily_values(subdaily, config)
+    thr2, event_type = _thr_module.run_step5(config, daily)
     thr_series = thr2 if isinstance(thr2, pd.Series) else pd.Series(thr2, index=daily.index)
     valid = thr_series.notna().values
     daily = daily.loc[valid].reset_index(drop=True)

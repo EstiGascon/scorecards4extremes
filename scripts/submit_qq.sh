@@ -65,7 +65,8 @@ mkdir -p "$TMPDIR"
 export METVIEW_PYTHON_START_TIMEOUT=30
 
 # The tool needs pyarrow/pandas/matplotlib/cartopy from the project venv.
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+[[ -f run.py ]] || { echo "Submit this job from the main folder of the repository (the one with run.py)"; exit 2; }
+REPO_ROOT="$PWD"
 source "$REPO_ROOT/.venv/bin/activate"
 
 # Uncomment if modules are not loaded automatically:

@@ -65,7 +65,7 @@ def main():
     plot_cfg["filter"] = dict(nh_cfg["filter"], area="nh_extratropics_tropics")
     model_names = {"fc1_name": nh_cfg["read_data"]["forecast_model1"]["name"],
                    "fc2_name": nh_cfg["read_data"]["forecast_model2"]["name"]}
-    plot.run_step9(plot_cfg, columns, None, out_dir, model_names, season=None)
+    plot.run_step9(plot_cfg, columns, out_dir, model_names)
     print(f"✓ Combined NH-extratropics + tropics scorecards written to {out_dir}")
 
 

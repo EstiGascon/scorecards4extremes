@@ -1,6 +1,6 @@
 # Scorecards4Extremes — User Guide
 
-**Version:** May 2026
+**Version:** December 2026. Changes that affect results or configurations are listed in [CHANGELOG.md](../CHANGELOG.md).
 
 ---
 
@@ -28,11 +28,11 @@
 
 ## 1. Overview
 
-**Scorecards4Extremes** is a verification toolkit designed specifically for extreme weather events. It compares two forecast models (model 1 vs model 2) against synoptic observations, computing skill scores that focus on the extreme tails of the forecast distribution.
+**Scorecards4Extremes** is a verification toolkit designed specifically for extreme weather events. It compares two forecast models (model 1, the **reference**, and model 2, the **evaluated** system) against synoptic observations, computing skill scores that focus on the extreme tails of the forecast distribution.
 
 ### Key design principles
 
-- **Two-model comparison** — all scores are expressed as the relative difference between model 1 and model 2, shown as percentage improvement/degradation.
+- **Two-model comparison** — the scorecards show the relative difference of model 2 with respect to model 1, in %. Blue means that model 2 is better, red that model 1 is better.
 - **Tail-focused metrics** — threshold-weighted scores (twMAE, twRMSE, twCRPS, twQS) concentrate the evaluation on the extreme events that exceed a user-defined climatological threshold.
 - **Per-station thresholds** — the recommended threshold approach (`local_obs_climatology`) assigns a different climatological percentile to each station, accounting for local climatological variability.
 - **Season × orography stratification** — results are broken down by season (DJF, MAM, JJA, SON, ASO, …) and by terrain complexity (flat/hilly/complex), making it easy to identify where model differences are most significant.
@@ -71,22 +71,26 @@ scorecards4extremes/
 ├── src/                            ← Core pipeline modules (the scorecards tool)
 │   ├── run.py                      ← 9-step workflow runner (main())
 │   ├── read_data.py                ← Step 1: Read GRIB/GPT files
-│   ├── preprocess.py               ← Step 2: Unit conversion, lapse-rate, accumulation
-│   ├── extract_points.py           ← Step 3: Interpolate to station locations (deterministic)
-│   ├── extract_points_ensemble.py  ← Step 3: Interpolate to station locations (ensemble)
-│   ├── filter.py                   ← Step 4: Season, orography, QC filters
-│   ├── threshold.py                ← Step 5: Compute event threshold
+│   ├── preprocess.py               ← Step 2: Options (lapse-rate correction, accumulation)
+│   ├── extract_points.py           ← Step 3: Forecasts at the stations, from GRIB files (both modes)
+│   ├── extraction_cache.py         ← Step 3: Dates already extracted, final files and their settings
+│   ├── point_tables.py             ← Step 3: Units, accumulation, wind speed, table of a step
+│   ├── filter.py                   ← Step 4: Period, area, season, terrain, coast, quality control
+│   ├── areas.py                    ← Named areas and boxes
+│   ├── daily_aggregation.py        ← Step 4: Daily maximum, minimum or mean
+│   ├── threshold.py                ← Step 5: Threshold of the events
 │   ├── det_scores.py               ← Step 6: Deterministic verification scores
 │   ├── ens_scores.py               ← Step 6: Ensemble verification scores
+│   ├── bootstrap.py                ← Step 7: Confidence intervals of the differences
 │   ├── save.py                     ← Step 8: Write results to CSV
 │   ├── plot.py                     ← Step 9: Draw heatmap scorecards
+│   ├── line_plots.py               ← Step 9: Scores against lead time and season
 │   ├── cams_extract.py             ← Step 3 backend: raw CAMS NetCDF extraction
 │   ├── harp_extract.py             ← Step 3 backend: harp SQLite station tables (LAMs)
 │   ├── quaver_extract.py           ← Step 3 backend: quaver extraction
-│   ├── quaver_backend.py           ← quaver retrieval helper
-│   ├── quaver_compute_backend.py   ← quaver compute helper
+│   ├── quaver_backend.py           ← Loading of the ECMWF verification toolbox (VTB) and older code
 │   ├── mars_retrieve.py            ← MARS/STVL retrieval helper
-│   ├── plot_paper.py               ← Publication-quality figure helper
+│   ├── plot_paper.py               ← Scorecards with several variables or regions for publications
 │   ├── utils.py                    ← Shared utilities (steps, geometry, IO)
 │   └── season_utils.py             ← Season masking helpers
 │
@@ -115,6 +119,8 @@ scorecards4extremes/
 ├── obs_clim_local_Italy/           ← Italy-specific tp obs climatology builder
 │   ├── obsclim.py
 │   └── run.sh
+│
+├── examples/                       ← Example with synthetic data (data generator and config)
 │
 ├── configs/                        ← Experiment config templates
 │   ├── deterministic/              ← Deterministic mode configs
@@ -151,26 +157,26 @@ variable: "2t"              # tp24 | 2t | mx2t | mn2t | 10ff | mx10ff | aod500 |
 start_date: "2025-08-01"    # inclusive, YYYY-MM-DD
 end_date:   "2026-02-28"    # inclusive, YYYY-MM-DD
 mode: "deterministic"       # deterministic | ensemble
-forecast_days: [1, 2, 3, 4, 5]    # used in deterministic mode
-steps: [24, 48, 72, ...]          # used in ensemble mode (hours)
-lead_time_frequency: 24    # sub-daily interval (hours) for deterministic 2t
-skip_extraction_if_exists: true   # skip step 3 if parquet files already exist
-skip_scoring_if_exists:    false  # skip step 6 if score CSV already exists
+forecast_days: [1, 2, 3, 4, 5]    # with lead_time_frequency, in both modes. Day N = steps 24(N-1)+f ... 24N
+lead_time_frequency: 6     # f, in hours: 24 for tp24; 6 for daily max, min or mean of temperature and wind
+# steps: [24, 48, 72]      # alternative to forecast_days: explicit list of steps (hours)
+skip_extraction_if_exists: true   # use the extracted files when they exist (their settings are checked)
+skip_scoring_if_exists:    false  # use the saved scores when they exist (their settings are checked)
+# extraction_only: true    # stop after step 3
 
 # ── STEP 1: Read data ───────────────────────────────────────────────────────
 read_data:
   forecast_model1:
-    name: "model_A"           # label used in filenames and plots
+    name: "model_A"           # REFERENCE; label used in file names and plots
     source: "local_grib"      # local_grib | mars | quaver   (mars/quaver: ECMWF only)
-    unit_conversion_factor: 1000.0   # applied to GRIB values (e.g. m→mm for tp)
+    # unit_conversion_factor: 1000.0   # precipitation: factor to mm (default 1000 for tp24, files in m)
     local_grib:
       path: "/path/to/model_A/grib"
     # For source: "mars" instead, provide a `mars:` block (see §4 Step 1 — Direct retrieval)
 
   forecast_model2:
-    name: "model_B"
+    name: "model_B"           # EVALUATED system
     source: "local_grib"
-    unit_conversion_factor: 1000.0
     local_grib:
       path: "/path/to/model_B/grib"
 
@@ -181,58 +187,66 @@ read_data:
 
 # ── STEP 2: Pre-process ─────────────────────────────────────────────────────
 preprocess:
-  wind_speed_from_components: false  # true for 10ff (u,v → speed)
-  lapse_rate_correction: true        # true for 2t only
+  lapse_rate_correction: true        # 2t, mx2t and mn2t only (default true)
   lapse_rate: -0.0065                # K/m (environmental lapse rate)
-  precipitation_accumulation_hours: null  # 24 for tp24; null otherwise
 
 # ── STEP 3: Extract points ─────────────────────────────────────────────────
 extract_points:
-  output_path: "/perm/user/extracted_points/my_experiment"
+  output_path: "/path/to/extracted_points/my_experiment"   # can be large; one folder per experiment
   save_format: "pandas"   # only "pandas" (parquet) currently supported
-  area: "europe"          # europe | nh_extratropics | tropics | nh_extratropics_tropics | [N, W, S, E]
-                          # bounding box applied during extraction (null = no box; see filter.area)
+  area: "europe"          # named area (§9), box [N, W, S, E], or null for all the stations
+  # allow_missing_dates: ["2025-10-12"]  # dates without forecast that are accepted; true = any date
+  # defer_merge: true     # with extraction_only: keep the dates in _tmp, without final files
+  # interpolation_method: "nearest"      # backend quaver_extract only: nearest | bilinear | idw
 
 # ── Auxiliary fields (for lapse-rate correction and terrain classification) ─
 auxiliary_fields:
+  sdfor_path:  "/path/to/sdfor.grib"   # sub-grid standard deviation of orography, for both models
+  lsm_path:    "/path/to/lsm.grib"     # land-sea mask, for both models
   model1:
-    lsm_path:  "/path/to/lsm_model1.grib"
-    orog_path: "/path/to/orog_model1.grib"
+    orog_path: "/path/to/orog_model1.grib"   # surface GEOPOTENTIAL (m² s⁻²), divided by g in the code
   model2:
-    lsm_path:  "/path/to/lsm_model2.grib"
     orog_path: "/path/to/orog_model2.grib"
-  sdfor_path:  "/path/to/sdfor.grib"   # sub-grid standard deviation of orography
 
 # ── STEP 4: Filter data ────────────────────────────────────────────────────
 filter:
-  area: null             # optional named region selected AFTER extraction (requires
-                         # extract_points.area: null) — lets one extraction be scored per region (§8)
+  area: null             # optional region inside the extraction area, to score one extraction
+                         # for several regions (§9)
   lead_times: null       # null = use all; or list of hours e.g. [24, 48, 72]
-  season: ["DJF", "JJA"]  # DJF | MAM | JJA | SON | ASO (Aug-Sep-Oct) | null
+  season: ["DJF", "JJA"]  # DJF | MAM | JJA | SON, other groups as initials ("ASO") or month numbers
+                         # ([[8, 9, 10]]), or null for all the dates together
   orography_type: ["flat", "hilly", "complex"]
   orography_ranges:
     flat:    [0, 40]
     hilly:   [40, 120]
     complex: [120, 3000]
   remove_coastal_stations: true
-  coastal_lsm_threshold: 0.9     # stations with lsm < 0.9 are considered coastal
-  min_valid_temperature: -60.0   # 2t QC bounds (°C)
+  coastal_lsm_threshold: 0.9     # stations with lsm <= 0.9 are considered coastal
+  # require_complete_days: true  # daily values only from days with all the steps (default true for
+                         # temperature and wind, false for the CAMS species)
+  # Quality control (defaults shown; precipitation has no upper limit by default)
+  min_valid_temperature: -60.0   # °C
   max_valid_temperature:  60.0
-  max_valid_precipitation: 800.0 # tp24 QC ceiling (mm)
+  min_valid_wind_speed: 0.0      # m/s
+  max_valid_wind_speed: 70.0
+  max_valid_precipitation: 800.0 # mm
 
 # ── STEP 5: Threshold ──────────────────────────────────────────────────────
 threshold:
-  method: "local_obs_climatology"   # See section 6 for all methods
+  method: "local_obs_climatology"   # See section 7 for all methods
   event_type: "above"               # above | below
   local_obs_climatology:
-    path: "/home/user/scorecards4extremes/obs_clim_local"
-    parameter: "tp"
+    path: "/path/to/scorecards4extremes/obs_clim_local"
+    parameter: "2t"      # as in the file names: 2t | mx2t | mn2t | 10ff | mx10ff | tp
     percentile: 99
     window_days: 1
     n_years: 20
     first_year: 2005
     last_year: 2024
     min_availability_pct: 65
+    # max_match_dist: 0.1          # degrees between the station and that of the climatology
+    # min_threshold: 1.0           # rows with a lower percentile are not verified (default: no minimum)
+    # allow_missing_months: false  # true = leave out the months without a climatology file
 
 # ── STEP 6: Scores ─────────────────────────────────────────────────────────
 # -- Deterministic --
@@ -251,45 +265,46 @@ scores:
   stratify_by:
     - "lead_time"
 
-# -- Ensemble --
-scores:
-  ensemble:
-    - "twCRPS"
-    - "fCRPS"
-    - "Brier"
-    - "BSS"
-    - "tw_quantile_score"        # mean over the α levels; per-level columns are added
-                                 # automatically (q090/q095/q098 above, q010/q005/q002 below)
-    - "extreme_spread_skill_ratio"
-  # tw_qs_alphas:                # optional override of the default α levels
-  #   above: [0.90, 0.95, 0.98]
-  #   below: [0.10, 0.05, 0.02]
-  stratify_by:
-    - "lead_time"
+# -- Ensemble (mode: "ensemble"; instead of the block above) --
+# scores:
+#   ensemble:
+#     - "twCRPS"
+#     - "fCRPS"
+#     - "Brier"
+#     - "BSS"
+#     - "tw_quantile_score"        # mean over the α levels; one column per level is added
+#     - "extreme_spread_skill_ratio"
+#   tw_qs_alphas:                  # optional, default levels:
+#     above: [0.90, 0.95, 0.98]
+#     below: [0.10, 0.05, 0.02]
 
 # ── STEP 7: Bootstrap ─────────────────────────────────────────────────────
 bootstrap:
-  enabled: true
-  n_samples: 1000      # 200–500 for fast runs, 1000 for publication quality
-  confidence_level: 0.95
+  enabled: true          # default false: no significance
+  n_samples: 1000        # default; 200 for tests
+  confidence_level: 0.95 # default
+  seed: 1                # default; the same seed gives the same result
 
 # ── STEP 8: Save ──────────────────────────────────────────────────────────
 save:
-  output_directory: "/perm/user/results/my_experiment"
+  output_directory: "/path/to/results/my_experiment"        # one folder per experiment
   save_scores_csv: true
-  save_forecast_obs_pairs: false
 
 # ── STEP 9: Plot ──────────────────────────────────────────────────────────
 plot:
   enabled: true            # master switch (false = skip all plotting)
   heatmap_style: "smooth"  # "smooth" or "normal"
-  create_summary: true     # also draw the multi-panel summary figure
   dpi: 300                 # output resolution (dots per inch)
   format: "png"            # png | pdf | svg
   # forecast_days: [1, 3, 5]  # optional: restrict heatmaps to these lead days
   line_plots:              # score lines vs lead time / season (see below)
     enabled: true
     # scores: [twCRPS, CRPSS, BSS, tw_quantile_score, event_rate]
+
+# ── Ensemble mode only (§11) ──────────────────────────────────────────────
+# ensemble:
+#   n_members: 50            # perturbed members; read_data.forecast_modelN.n_members when they differ
+#   include_control: true    # use the control forecast as member 0
 ```
 
 ---
@@ -298,16 +313,45 @@ plot:
 
 ### Step 1 — Read Data
 
-Reads GRIB forecast files and `.gpt` observation files from local disk (or from the Quaver/STVL backend). For `local_grib` source, files must be named:
+Checks the folders of the forecasts and observations, or retrieves the data. **Only forecasts that start at
+00 UTC are supported.**
 
-- 2t: `2t_YYYYMMDD.grib`
-- tp24: `tp24_YYYYMMDD.grib`
-- 10ff: `10u_YYYYMMDD.grib` and `10v_YYYYMMDD.grib` (U and V components separately)
+Forecast files (`source: "local_grib"`), one per initial date in the folder of each model:
 
-For `local_gpt` observations:
-- 2t: `2t_obs_YYYYMMDD00.geo` or `2t_YYYYMMDD.gpt`
-- tp24: `tp24_obs_YYYYMMDD00.geo` or `tp24_YYYYMMDD.gpt`
-- 10ff: `10ff_obs_YYYYMMDD00.geo` or `10ff_YYYYMMDD.gpt`
+| Variable | File | GRIB parameter |
+|---|---|---|
+| `2t`, `mx2t`, `mn2t` | `2t_YYYYMMDD.grib` | `2t`, instantaneous |
+| `10ff`, `mx10ff` | `10u_YYYYMMDD.grib` and `10v_YYYYMMDD.grib`, or both in `10uv_YYYYMMDD.grib` | `10u`, `10v` |
+| `tp24` | `tp_YYYYMMDD.grib` or `tp24_YYYYMMDD.grib` | `tp`, accumulated from the start of the forecast |
+
+Other text is accepted between the parameter and the date and after the date (`2t_mymodel_20250101_00.grib`).
+Two files for the same parameter and date are an error. Each file holds all the steps of the date and, in
+ensemble mode, all the members: perturbed members of type `pf`, control of type `cf` or `fc`.
+
+For `tp24` the 24 h total is the difference of two steps, so steps 24, 48, 72, … up to the last forecast day
+are needed (also the previous step of every requested day). `unit_conversion_factor` converts the file unit to mm: 1000 for m
+(default for `tp24`), 1 for mm (kg m⁻²). A factor that gives totals far from the observations is an error.
+
+Observation files (`observation_source: "local_gpt"`), one per **valid time** (§14):
+
+| Variable | File |
+|---|---|
+| `2t`, `mx2t`, `mn2t` | `2t_obs_YYYYMMDDHH.geo` |
+| `10ff`, `mx10ff` | `10ff_obs_YYYYMMDDHH.geo` |
+| `tp24` | `tp24_obs_YYYYMMDDHH.geo` (total of the 24 h that end at that time) |
+
+Static fields (`auxiliary_fields`), GRIB files with one field:
+
+| Key | Field | Needed by |
+|---|---|---|
+| `sdfor_path` | standard deviation of the sub-grid orography (m) | `filter.orography_type` |
+| `lsm_path` | land-sea mask (0–1) | `filter.remove_coastal_stations` |
+| `model1.orog_path`, `model2.orog_path` | surface **geopotential** of each model (m² s⁻², not height in m) | `preprocess.lapse_rate_correction` |
+
+The same `sdfor` and land-sea mask are used for both models, so that both are verified at the same stations. Without
+these keys the files of the ECMWF system are used, which do not exist elsewhere.
+
+The extension `.gpt` of the observation files and, for 00 UTC, the name `<variable>_YYYYMMDD.gpt` are also accepted.
 
 #### Direct retrieval — `source: "mars"` and `observation_source: "stvl"` *(ECMWF only)*
 
@@ -316,8 +360,9 @@ data it needs itself, so no external retrieval script is required. This runs inl
 as the first thing in Step 1 (on a compute node where the `mars` CLI and the
 ECMWF-internal `vtb` package are available), then the pipeline proceeds exactly as
 for local files. Only the steps the config actually needs are retrieved
-(derived from `forecast_days` × `lead_time_frequency`), and retrieval is idempotent
-— existing files are skipped, partial files from a failed retrieval are deleted.
+(derived from `forecast_days` × `lead_time_frequency`). Existing files are used again when they were
+retrieved with the same request, which is stored next to each file (`<file>.request.json`). When steps or
+members are missing the file is retrieved again; a file with other MARS keys (grid, type, …) is an error.
 
 **Forecasts (`source: "mars"`)** — replace the `local_grib` block with a `mars` block:
 
@@ -328,27 +373,27 @@ forecast_model1:
   unit_conversion_factor: 1.0
   mars:
     class:  rd            # rd (research) | od (IFS oper) | ai (AIFS)
-    type:   fc            # fc for deterministic; ignored in ensemble mode (cf+pf auto)
+    type:   fc            # deterministic mode; in ensemble mode control and members are retrieved
     stream: oper          # oper | enfo   (auto enfo when mode: ensemble)
     expver: "j5vo"
     levtype: sfc          # default sfc
-    time:   "00"          # base cycle, default 00
+    time:   "00"          # only 00 UTC is supported
     database: fdb         # optional (research/fdb data)
     grid: "0.25/0.25"     # optional regrid
+    number: "1/to/8"      # ensemble mode, optional: perturbed members (default 1/to/<ensemble.n_members>)
     base_path: "/ec/vol/destine/continuous_evaluation/2mtemp/forecast/raw"
 ```
 
 The data is stored in a folder **derived from the MARS identity keys**:
 `{base_path}/{class}_{stream}_{expver}` (e.g. `.../raw/rd_oper_j5vo`,
 `.../raw/od_enfo_0001`). Because the folder name is built from the same keys used to
-retrieve, **the folder can never disagree with the expver retrieved** — this removes
-the long-standing footgun of a hand-named folder not matching its contents. `param` is
-derived from `variable` (`2t`/`mx2t`/`mn2t`→`2t`, `10ff`→`10u`+`10v`, `tp24`→`tp`);
+retrieve, the folder always corresponds to the expver retrieved. `param` is
+derived from `variable` (`2t`/`mx2t`/`mn2t`→`2t`, `10ff`/`mx10ff`→`10u`+`10v`, `tp24`→`tp`);
 files are written with the standard names the extractor reads (`2t_YYYYMMDD.grib`,
 etc.). `mx2t`/`mn2t` retrieve ordinary `2t` (they are NOT native archived fields) and
 differ only in the daily aggregation applied at scoring time. For
-`mode: ensemble` the control and 50 perturbed (`pf`) members are retrieved
-together. `base_path` must not be under `$HOME` (small quota) — use `/ec/vol/...`,
+`mode: ensemble` the control and the perturbed (`pf`) members are retrieved
+together; a control that does not exist is an error unless `control_source: {mode: omit}` is set (§11). `base_path` must not be under `$HOME` (small quota) — use `/ec/vol/...`,
 `$SCRATCH`, or `$HPCPERM`.
 
 > **ENS control after IFS Cycle 50r1 (12 May 2026):** for the *operational* IFS
@@ -370,16 +415,11 @@ stvl:
 ```
 
 Observations are pulled from STVL (`vtb.media.stvl_retrieve`) for every forecast valid
-time and written as Metview geopoints `{variable}_obs_YYYYMMDDHH.geo`. They are written
+time and written as Metview geopoints with the names above. They are written
 into an **identity-derived sub-folder** of `base_path`, named `stvl_{sorted_sources}`
-(e.g. `.../obs/raw/stvl_synop`, `.../obs/raw/stvl_hdobs_synop`). This mirrors the
-identity-folder scheme used for MARS forecasts and, crucially, **keeps STVL obs separate
-from any pre-staged `local_gpt` observations that may already live directly under
-`base_path`**. Without the sub-folder the two write the same `{variable}_obs_*.geo`
-names, so with `skip_extraction_if_exists`/skip-if-present logic a `stvl` run would
-silently reuse whichever obs happened to be there first (this was a real bug where a
-`mars`+`stvl` run produced byte-identical results to a `local_gpt` run). The STVL
-parameter is derived from `variable` (`tp24` uses `tp` with a 24 h period).
+(e.g. `.../obs/raw/stvl_synop`, `.../obs/raw/stvl_hdobs_synop`), so that they are not mixed with other
+observation files under `base_path`. The STVL parameter is derived from `variable` (`tp24` uses `tp` with
+a 24 h period).
 
 > **One retrieval call per valid time.** STVL obs are fetched with a *separate*
 > `stvl_retrieve()` call per valid time (`date=[single_vdt]`) rather than by passing the
@@ -440,11 +480,10 @@ matrix, the ver0d archive paths, and copy-paste configs per network.
 Model/observation directory paths, names and (optional) `expid`/`run_hour` overrides
 are entirely config-driven — nothing is hardcoded to any specific experiment name.
 The pipeline auto-selects the `cams_extract` backend the moment `variable` is a
-known CAMS species and no pre-extracted parquet already exists (governed by
-`skip_extraction_if_exists`, same as any other backend); no explicit `backend:` key
+known CAMS species; no explicit `backend:` key
 is required. See [§5 CAMS variables](#5-supported-variables) for the species table
 and caveats (deterministic only, no orography/lapse-rate correction, no
-`local_obs_climatology`/`station_climatology` threshold support).
+`local_obs_climatology` thresholds).
 
 #### Station tables from harp — `source: "harp_sqlite"` (limited-area models)
 
@@ -509,8 +548,8 @@ auxiliary_fields:
 - **Wind**: isolated observation spikes are removed: values of at least 25 m/s that are also at least 3 times
   both neighbouring hours. The log lists them.
 - **Hourly daily max/min**: `lead_time_frequency: 1` takes the `mx2t`/`mn2t`/`mx10ff` extreme from all 24 hourly
-  values of both models and the observations. Set `require_complete_days: true` so that station days with
-  missing hours are removed. Do not combine it with the `clim_mx2t_*`/`clim_mn2t_*`/`clim_mx10ff_*` percentiles, which
+  values of both models and the observations. Station days with
+  missing hours are not used (`filter.require_complete_days`). Do not combine it with the `clim_mx2t_*`/`clim_mn2t_*`/`clim_mx10ff_*` percentiles, which
   are made from 6-hourly observations.
 - **Observation ids**: rows with a blank or infinite station id are dropped.
 - Config generators: `scripts/make_lam_vs_gdt_longrun.py` (long runs), `scripts/make_lam_heatwave_summer26.py` (event forecasts).
@@ -518,47 +557,67 @@ auxiliary_fields:
 
 ### Step 2 — Pre-process
 
-- **Lapse-rate correction** (2t only): adjusts forecast 2t values to station elevation using `correction = lapse_rate × (station_height − model_height)`. Applied per member in ensemble mode. Enabled with `lapse_rate_correction: true`; setting it `false` disables the correction consistently in both deterministic and ensemble modes. Stations with an unrealistic correction (> 50 °C) or elevation mismatch (> 10000 m) are dropped as a quality safeguard, identically across all extraction backends.
-- **Unit conversion**: `unit_conversion_factor` multiplied into GRIB values (e.g. 1000.0 converts m → mm for precipitation).
-- **24 h accumulation** (tp24): `tp[step] − tp[step−24]` applied when `precipitation_accumulation_hours: 24`.
-- **Wind speed** (10ff): computed as `sqrt(u² + v²)` per member.
+Reads the options of the variable; the calculations are made in Steps 3 and 4.
+
+- **Lapse-rate correction** (`2t`, `mx2t`, `mn2t`): `correction = lapse_rate × (station height − model height)` is added to the forecast, to each member in ensemble mode. Default true; `lapse_rate_correction: false` switches it off in both modes. It needs the station heights in the observation files and the orography of each model (`auxiliary_fields.model1/model2.orog_path`). Stations without height, with a correction above 50 °C or with a height difference above 10000 m are not used.
+- **Units**: temperatures in K are recognised and converted to °C, for forecasts and observations. Precipitation is multiplied by `unit_conversion_factor`.
+- **24 h totals** (`tp24`): `tp[step] − tp[step−24]`; negative differences (GRIB packing) are set to 0.
+- **Wind speed** (`10ff`, `mx10ff`): `sqrt(u² + v²)`, for each member.
 
 ### Step 3 — Extract Points
 
-Interpolates gridded forecast fields to observation station lat/lon coordinates using nearest-gridpoint. Outputs one **parquet file per forecast day** (e.g. `2t_model1_vs_model2_day1.parquet`).
+Takes the forecasts at the observation stations (nearest grid point) and writes one **parquet file per forecast day** in `extract_points.output_path`: `<variable>_<model1>_vs_<model2>[_ens]_day<N>.parquet`.
 
-> **CAMS variables** use a different, fused Step 1+3 backend (`cams_extract.py`) that reads
-> raw per-site model/obs NetCDF directly (no gridded interpolation needed — see
-> [§5 CAMS variables](#5-supported-variables)). It writes the same parquet schema minus
-> `sdfor`/`lsm` (no orography data for these species), so Steps 4-9 are unaffected.
+Columns:
 
-Each parquet file contains columns:
-- `date`, `step`, `lat`, `lon`, `height`, `sdfor` — metadata
-- `obs_value` — observed value
-- `fc1_value`, `fc2_value` — deterministic forecast values
-- `fc1_member_0 … fc1_member_50`, `fc2_member_0 … fc2_member_50` — ensemble members
-- `lsm` — land-sea mask value at station (for coastal filter)
+- `date` (initial date), `step`, `valid_time`, `station_id`, `lat`, `lon`
+- `obs_value`
+- `fc1_value`, `fc2_value` (deterministic), or `fc1_member_0 …`, `fc2_member_0 …` (ensemble; member 0 is the control)
+- `sdfor` (terrain roughness) and `lsm` (land-sea mask) at the station
+- `obs_height`, `fc1_height`, `fc2_height` (deterministic; the ensemble files hold corrected temperatures)
 
-The `skip_extraction_if_exists: true` flag skips this step if the parquet files already exist, saving significant time on reruns.
+**Interrupted runs.** Each finished date is kept in `<output_path>/_tmp/` until the final files are written.
+A run that was stopped continues with the remaining dates when it is submitted again.
 
-> **Reminder — a short test run will silently shrink a full run.** The check is only
-> "do `*_day{N}.parquet` files exist", not "do they cover `start_date`..`end_date`".
-> So if you trialled a config on a few days and then widen the date range, Step 3 is
-> skipped, the old short files are scored, and the run *looks* successful. Delete the
-> test parquet (or set `skip_extraction_if_exists: false`) before the full run.
+**Missing forecasts.** A date with a missing or incomplete forecast is not used. The run extracts the other
+dates and then stops with the list of failed dates and the reason of each one. If the forecasts do not exist,
+list the dates in `extract_points.allow_missing_dates` (or set it to `true`) and run again; only the
+failed dates are tried. Dates without observations only give a warning.
 
-For ensemble mode, intermediate per-date files are cached in a `_tmp/` subfolder. If a job is killed and resubmitted, already-extracted dates are automatically skipped.
+**Using files that already exist.** The settings of the extraction (models, steps, members, area, …) and its dates are
+stored in the files. With `skip_extraction_if_exists: true` the existing files are used if their
+settings serve the configuration, and the run stops with the list of differences if they do not. Files with more
+steps or a larger area are accepted. Files made before December 2026 have no settings and cannot be checked.
+
+> **Extending the period.** The period is not part of this check. If the files cover only a part of
+> `start_date`..`end_date`, the run uses them and prints a WARNING with the dates that have no data. After a test
+> with a few dates, use another `output_path` for the full period or set `skip_extraction_if_exists: false`.
+
+**Several regions.** `extract_points.area` can be a list of names or boxes. The regions are then processed one after
+another, with the name of the region added to `output_path` and `output_directory`. To avoid several
+extractions of the same data, use `filter.area` (§9).
+
+> **CAMS variables** use `cams_extract.py`, which reads the model and observation NetCDF files at the
+> sites (see [§6](#6-cams-data-selection)). It writes the same files without heights, `sdfor` and `lsm`.
 
 ### Step 4 — Filter Data
 
-Applied to the loaded parquet data:
+Applied to the extracted data, in the same way in both modes:
 
-1. **Date range** — rows outside `[start_date, end_date]` are removed.
-2. **Lead time** — if `lead_times` is specified, only those steps are kept.
-3. **Season** — filter by month. Supported seasons: `DJF` (Dec–Feb), `MAM` (Mar–May), `JJA` (Jun–Aug), `SON` (Sep–Nov), `ASO` (Aug–Oct).
-4. **Orography** — stations classified by `sdfor` (sub-grid standard deviation of orography): flat (0–40 m), hilly (40–120 m), complex (>120 m).
-5. **Coastal removal** — stations with `lsm < coastal_lsm_threshold` are removed.
-6. **QC filters** — temperature bounds and precipitation ceiling (physical-validity caps).
+1. **Period**: initial dates in `[start_date, end_date]`.
+2. **Lead time**: only the forecast days of `lead_times` (hours), if given.
+3. **Area**, **season**, **terrain** and **coast**: see [Section 9](#9-filters-and-quality-control).
+4. **Quality control**: values outside physical limits are removed.
+5. **Daily values** (`src/daily_aggregation.py`): one value per station and forecast day, for the observation, both models and every
+   member: maximum (`mx2t`, `mx10ff`), minimum (`mn2t`) or mean (`2t`, `10ff`, CAMS species) of the steps of the
+   day. For `tp24` the total of the forecast day (steps 24, 48, …) is used.
+
+A day of temperature or wind is used only when all its steps are available (`filter.require_complete_days`). With
+two of the four 6-hourly values the daily maximum is underestimated, and the event frequency changes with
+respect to a climatology of complete days. The log gives the number of days left out. The CAMS species keep the incomplete days,
+because some networks only measure in daylight.
+
+A filter that cannot be applied (for example terrain classes without `sdfor`) is an error.
 
 ### Step 5 — Threshold
 
@@ -570,31 +629,36 @@ See [Section 8](#8-verification-scores).
 
 ### Step 7 — Bootstrap
 
-Generates 95% confidence intervals for score differences using a paired **date-block** bootstrap: whole initialisation dates are resampled with replacement, keeping all stations of a drawn date together, so same-day spatial correlation between stations does not inflate the effective sample size. This applies to both backends (`local` and `quaver`); if a cell has fewer than 5 distinct dates it falls back to case-level resampling. It runs inside Step 6, not as a separate module. The result for each score is stored as `score_diff`, `ci_lower`, `ci_upper` columns in the output CSV. Cells where the CI does not include zero are considered statistically significant.
+With `bootstrap.enabled: true`, a paired bootstrap of whole initial dates gives the confidence interval of each score difference (model 2 − model 1). The stations of a date stay together, so the correlation between stations on the same day does not make the intervals too narrow. With fewer than 5 dates single cases are resampled, and the intervals are then too narrow. The random numbers have a fixed `seed`: a repeated run gives the same result.
+
+It is calculated within Step 6. For each score the CSV files have `<score>_diff_ci_low`, `<score>_diff_ci_high` and `<score>_is_significant` (the interval does not contain zero).
 
 ### Step 8 — Save
 
-Writes CSVs to `save.output_directory`. One CSV per `(season, orography_type)` combination, named e.g.:
+Three files for each season and terrain class in `save.output_directory`, and one with the sample sizes (§10):
+
 ```
-scores_DJF_flat.csv
-scores_DJF_hilly.csv
-scores_DJF_complex.csv
-scores_JJA_flat.csv
-...
+scores_by_leadtime_<variable>[_<threshold>][_<season>][_<terrain>].csv
+overall_scores_<variable>[_<threshold>][_<season>][_<terrain>].csv
+settings_<variable>[_<threshold>][_<season>][_<terrain>].json
+observation_counts_<variable>.csv
 ```
 
-> **Give every experiment its own `output_directory`.** The per-score CSV names encode
-> the threshold (via `_format_threshold_string()`), but the **heatmap PNGs and
-> `observation_counts` files do not** — they are keyed only by `(season, orography)`. So
-> two configs that differ *only* in threshold (e.g. a `fixed35` run and a `p99` run) but
-> share one `output_directory` will silently **overwrite each other's heatmaps and count
-> files** while leaving both sets of CSVs intact — an easy way to end up with a heatmap
-> that doesn't match its CSV. Point each config at a dedicated folder (encode the model
-> pair and threshold in the path, e.g. `results/2t_local_fixed35_ifs_oper_aifs1.0_oper`).
+> **Use a different `output_directory` for each experiment.** The file names of the scores contain the threshold only for `fixed` and
+> `dataset_climatology`, and the names of the figures and of `observation_counts` never do. Two
+> configurations with the same models and another threshold, period or area would overwrite each other's files.
+> Put the models, the threshold and the period in the folder name.
 
 ### Step 9 — Plot
 
-Draws heatmap scorecards from the scores computed in Step 6. The colouring shows the **relative % difference** of model 1 vs model 2 for every (lead time × season × orography) cell: positive values (green) mean model 1 is better; the colourscale is symmetric (default ±20%, per-score).
+Draws the scorecards from the scores of Step 6. Rows are forecast days, columns are terrain classes and seasons. Each cell has:
+
+- centre: difference of model 2 with respect to model 1 in % (definition in §10). **Blue: model 2 better; red: model 1 better**, for every score. For `ens_spread` and `twCRPS_spread` blue means more spread;
+- **black border**: the difference is significant;
+- top right: number of observed events; bottom right: score of model 2;
+- top left, only in the hit, miss and false-alarm parts of twMAE and twCRPS: share of the total score of model 2.
+
+The colour scale is symmetric, with a range for each score (from ±20% to ±50%) that `plot.color_limits` changes.
 
 #### Configuration options
 
@@ -603,11 +667,10 @@ All options live under the `plot:` block. Only these keys are read — any other
 | Key | Values | Default | Effect |
 |-----|--------|---------|--------|
 | `enabled` | `true` / `false` | `true` | Master switch. `false` skips Step 9 entirely. |
-| `heatmap_style` | `"smooth"` / `"normal"` | `"normal"` | `smooth` = interpolated heatmaps **plus** a combined 4-score panel figure; `normal` = discrete blocky heatmaps, one per score. Use `smooth` for publication-style figures. |
-| `create_summary` | `true` / `false` | `true` | Additionally draw the multi-panel diagnostic summary figure. Only produced for single-condition runs, and skipped automatically when re-plotting from saved CSVs (raw pairs aren't reloaded). |
+| `heatmap_style` | `"smooth"` / `"normal"` | `"normal"` | `smooth` = continuous colours **plus** a figure with four scores; `normal` = colour classes. |
 | `dpi` | integer | `300` | Output resolution in dots-per-inch. Lower (e.g. `150`) for quick previews, higher for print. |
 | `format` | `"png"` / `"pdf"` / `"svg"` | `"png"` | Output file type. Use `pdf`/`svg` for scalable vector figures. |
-| `forecast_days` | list of ints, e.g. `[1, 3, 5]` | all scored days | Restrict the heatmap columns to these lead days. Omit to show every day that was scored. |
+| `forecast_days` | list of ints, e.g. `[1, 3, 5]` | all scored days | Forecast days (rows) to draw. |
 | `color_limits` | mapping, e.g. `{twMAE: 20}` or `{default: 20}` | built-in per score (e.g. twMAE ±50%) | Symmetric colourbar range (±%) of the % difference heatmaps, per score name; `default` applies to every score not listed. Use a narrower range when differences are small. |
 | `line_plots.enabled` | `true` / `false` | `true` | Draw the score line plots (below) into `<output_directory>/line_plots/`. |
 | `line_plots.scores` | list of score names, or `"all"` | ensemble: `[twCRPS, CRPSS, BSS, tw_quantile_score, event_rate]`; deterministic: `[ETS, PSS, twMAE, bias, event_rate]` | Scores drawn as line plots (two figures per score). Names not present in the results are skipped with a message. |
@@ -615,31 +678,28 @@ All options live under the `plot:` block. Only these keys are read — any other
 
 #### What gets produced
 
-With `heatmap_style: "smooth"` a typical run writes, per season:
+With `heatmap_style: "smooth"` a run writes the following files. `<conditions>` is `all_conditions`, or the season when there is only one season and terrain class:
 
 | File | Content |
 |------|---------|
-| `heatmap_smooth_panel_<var>_<m1>_vs_<m2>_<season>.<fmt>` | 4-panel summary scorecard (the headline figure) |
-| `heatmap_smooth_<score>_<var>_<m1>_vs_<m2>_<season>.<fmt>` | one per-score heatmap for each available score |
+| `heatmap_smooth_<score>_<var>_<m1>_vs_<m2>_<conditions>.<fmt>` | one scorecard for each score |
+| `heatmap_smooth_panel_<var>_<m1>_vs_<m2>_<conditions>.<fmt>` | four scores in one figure (ensemble mode) |
 | `line_plots/lines_vs_leadtime_<score>_<var>[_<thr>].<fmt>` | both models vs forecast day; rows = terrain classes (or regions), columns = seasons |
 | `line_plots/lines_vs_season_<score>_<var>[_<thr>].<fmt>` | both models vs season; rows = terrain classes, columns = `season_plot_days` (only with ≥ 2 seasons) |
 
 In the line plots the model2 marker is filled where the model2 − model1 difference is significant (95 % bootstrap) and open otherwise. `event_rate` is the observed event frequency (n_exceedances / n_samples); for deterministic runs the forecast event frequency of each model, reconstructed from POD, PSS and FAR, is drawn as dashed lines. Line plots are drawn after the heatmaps and a failure in them only prints a warning.
 
-The 4-panel headline figure contains:
+The figure with four scores is drawn when at least two of them are available, i.e. in ensemble mode:
 
-| Panel | Score | Interpretation |
-|-------|-------|----------------|
-| A | twCRPS (ensemble) / twMAE (deterministic) | Overall threshold-weighted error |
-| B | TW Spread/Skill Ratio (ensemble) / twRMSE (deterministic) | Reliability / spread |
-| C | twQS at the middle level present (q095 / q005 with the default levels) | Tail calibration at moderate extreme |
-| D | twQS at the most extreme level present (q098 / q002 with the default levels) | Tail calibration at the extreme |
-
-Positive values (green) indicate model 1 is better than model 2. The colorscale is symmetric ±20%.
+| Panel | Score |
+|-------|-------|
+| A | `twCRPS` |
+| B | `extreme_spread_skill_ratio` |
+| C, D | the two most extreme levels of the threshold-weighted quantile score: 0.95 and 0.98 for events above the threshold, 0.05 and 0.02 for events below |
 
 #### Re-plotting without re-scoring
 
-To tweak plot styling/format without recomputing scores, set `skip_scoring_if_exists: true` at the top level of the config and rerun. If the score CSVs already exist in the `save.output_directory`, Steps 4–8 are skipped and only Step 9 runs against the saved results (the `create_summary` figure is skipped in this mode).
+Set `skip_scoring_if_exists: true` and run the same configuration again. The saved scores are read, only Step 9 is executed, and the changes of the `plot` block are applied. If the saved scores were made with other settings (`settings_*.json`), the run stops with the list of differences.
 
 **Example** — regenerate only the plots after changing appearance (e.g. switch to PDF at higher resolution):
 
@@ -660,8 +720,6 @@ plot:
 python run.py config.yaml
 ```
 
-Because both `skip_*_if_exists` flags are `true`, extraction and scoring are skipped and the run only redraws the figures from the saved CSVs — fast, and safe to repeat while iterating on `format`, `dpi`, `heatmap_style`, or `forecast_days`.
-
 ---
 
 ## 5. Supported Variables
@@ -670,9 +728,9 @@ Because both `skip_*_if_exists` flags are `true`, extraction and scoring are ski
 
 - GRIB parameter: `2t` (shortName)
 - Observations: synop 2m temperature (°C after K→°C)
-- Pre-processing: Kelvin→Celsius conversion always applied; lapse-rate correction strongly recommended for complex terrain
+- Pre-processing: conversion to °C; lapse-rate correction (default), recommended in complex terrain
 - Typical threshold: p1 (cold extremes) or p99 (warm extremes) from obs climatology
-- `lead_time_frequency: 6` gives 6-hourly steps; results aggregated to daily means before scoring
+- `lead_time_frequency: 6` gives 6-hourly steps, and the daily means are verified. With 24 only the value at 00 UTC is verified
 
 ### Daily Max / Min 2m Temperature (`mx2t` / `mn2t`)
 
@@ -706,22 +764,22 @@ differ, both driven by the `variable:` field:
 > sub-daily 2t values, deterministic `mx2t`/`mn2t` configs **must** use
 > `lead_time_frequency: 6` (so each day has the 06/12/18/24 h samples to
 > aggregate); `lead_time_frequency: 24` would give one value per day and make
-> the max/min meaningless. Ensemble configs already retrieve 6-hourly `steps`,
-> so no change is needed there.
+> the max/min meaningless. Ensemble configs that list `steps` need the four 6-hourly
+> steps of each day.
 
 Build the `clim_mx2t_*` / `clim_mn2t_*` climatology files with
 `obs_clim_local/run_mx2tmn2t.sh` (daily max/min of 6-hourly STVL 2t, consistent
 with the forecast aggregation) before running a `local_obs_climatology`
 threshold. MARS availability of the underlying 2t can be checked with
-`check_mx2t_availability.sh`.
+`scripts/check_mx2t_availability.sh`.
 
 ### 24h Precipitation (`tp24`)
 
 - GRIB parameter: `tp` (total precipitation, accumulated from T+0)
 - Observations: 24h accumulated precipitation from synop/hdobs (mm)
-- Pre-processing: m→mm conversion (`unit_conversion_factor: 1000`); 24h de-accumulation (`precipitation_accumulation_hours: 24`)
+- Pre-processing: m→mm conversion (`unit_conversion_factor: 1000`); 24 h totals from the difference of two steps
 - Typical threshold: p99 (heavy precipitation)
-- `lead_time_frequency: 24` (daily)
+- `lead_time_frequency: 24` (daily). With 6 the extraction holds overlapping 24 h totals; only the total of each forecast day is verified
 
 ### 10m Wind Speed (`10ff`)
 
@@ -729,7 +787,7 @@ threshold. MARS availability of the underlying 2t can be checked with
 - Wind speed computed as `sqrt(u² + v²)`
 - Observations: 10m instantaneous wind speed (m/s)
 - Typical threshold: p98 (strong winds)
-- `wind_speed_from_components: true` required in `preprocess`
+- `lead_time_frequency: 6`: the daily means are verified
 
 ### Daily Max 10m Wind Speed (`mx10ff`)
 
@@ -743,9 +801,9 @@ the sub-daily values is taken on both forecast and observations at scoring time.
   percentiles come from the daily-max climatology (`clim_mx10ff_*`), not the
   daily-mean `clim_10ff_*` files. Build them with `obs_clim_local/run_mx10ff.sh`
   (daily max of 6-hourly STVL 10ff, 2005-2024, 65% availability).
-- An existing `10ff` extraction can be reused: extraction files are named after
-  `variable`, so link the `10ff_*_day{d}.parquet` files as `mx10ff_*_day{d}.parquet`
-  in a separate `output_path` instead of re-extracting.
+- An existing `10ff` extraction made before December 2026 can be used through links named
+  `mx10ff_*_day{d}.parquet` in a separate `output_path`. Later files store the variable in their settings, and a
+  different variable is an error: extract `mx10ff` directly.
 - Station ids in climatology files may be non-numeric (e.g. `_1961389`); thresholds
   are matched to observations by latitude/longitude, so this is harmless.
 
@@ -782,12 +840,10 @@ Notes and caveats:
   `remove_coastal_stations` are self-skipped and `lapse_rate_correction` has no
   effect for these variables.
 - **Threshold methods**: only `fixed`, `dataset_climatology` and
-  `model_percentile` apply — `station_climatology` and `local_obs_climatology`
-  require pre-built per-station climatology files that don't exist for CAMS
-  species (see [§7 Threshold Methods](#7-threshold-methods)).
-- **Area filtering** still works via `filter.area` (predefined boxes: `europe`,
-  `nh_extratropics`, `tropics`, `north_america`) since it's a plain lat/lon subset.
-  There is no China/Asia box — use `area: null` for the china network.
+  `model_percentile` apply — `local_obs_climatology` needs climatology files per station
+  that do not exist for CAMS species (see [§7 Threshold Methods](#7-threshold-methods)).
+- **Area filtering** works via `filter.area`, with the named areas or a box (see
+  [§9](#region-filterarea)). `area: null` uses all the stations of the network.
 - **Adding a species or network**: a species needs an entry in
   `cams_extract.SPECIES` (model variable name, molar mass for gases) **and** an
   entry in the relevant network's `NETWORKS[...]["species"]` map (obs variable name
@@ -905,13 +961,15 @@ aborting the run:
   extraction prints `[WARN] <file> has no '<obs_var>' variable — treating <date> as
   a day without obs` once (the day is cached) and continues.
 - **Whole obs window empty** — when none of the days in a forecast's obs window has
-  data (e.g. dates past the end of the archive), that date is skipped with
-  `[WARN] no obs window for <date> — skipping` and no parquet is written for it.
+  data (e.g. dates past the end of the archive), the date has no rows and is listed at the end:
+  `WARNING: no observations for N dates: …`.
 
 None of these are errors: scores are computed from whatever (site, step) pairs remain.
-Only a *systematically* empty run — every date skipped — points at a config problem
-(wrong `obs_path` or network), which is caught separately with a hard error listing
-the paths tried.
+A run in which no date has observations is an error, with an example of the paths tried: it points at a
+configuration problem (wrong `obs_path` or network).
+
+A missing **model** file is an error for that date, for either model (see
+[Step 3](#step-3--extract-points) and `extract_points.allow_missing_dates`).
 
 ### Copy-paste configurations
 
@@ -1028,7 +1086,7 @@ read_data:
 extract_points:
   output_path: "/perm/<user>/scorecards4extremes/extracted_points/cams_go3_china_0080_vs_oper"
 filter:
-  area: null                # no predefined China box — see below
+  area: null                # the network already limits the region
 threshold:
   method: "fixed"
   event_type: "above"
@@ -1066,13 +1124,10 @@ changing it will break loading rather than change the output.
 > (`config_*_fixed*.yaml`, without `raw`) still point at the shared directory on
 > purpose: they only *read* parquet from it.
 
-> **Reminder 2 — a short test run will silently shrink a full run.** With
-> `skip_extraction_if_exists: true` (set in every CAMS config), `run.py` skips Step 3
-> as soon as the `*_day{N}.parquet` files exist. It does not check that they cover
-> `start_date`..`end_date`. So after trialling a config on two or three days, delete
-> the test parquet or set the flag to `false` before running the full period —
-> otherwise the short test files are scored and the scorecard looks fine while
-> covering days instead of a year. See also [Step 3](#step-3--extract-points).
+> **Reminder 2 — extending the period of a test.** With `skip_extraction_if_exists: true` the files of a
+> test over a few days are used again for a longer period, with only a WARNING about the dates without data.
+> Use another `output_path` or set the flag to `false` for the full period. See also
+> [Step 3](#step-3--extract-points).
 
 ### Experiment IDs and model directory names
 
@@ -1097,7 +1152,7 @@ plot labels):
 
 Extraction prints a `[WARN]` if an expid does not end with the suffix expected for the
 selected network. It is only a warning, because of the naming irregularity above — but
-if you have genuinely crossed networks, the run then reports **"no matched rows"**,
+if the networks are really mixed, the run then stops with **"No data was extracted"**,
 since the model station list belongs to a different network than the observations.
 
 ### Choosing a threshold in the right unit
@@ -1121,28 +1176,15 @@ authoritative regulatory limits:
 
 `dataset_climatology` and `model_percentile` are unit-agnostic and therefore safe
 across networks — prefer them when comparing the *same* species across *different*
-networks. `local_obs_climatology` and `station_climatology` are unavailable for CAMS
+networks. `local_obs_climatology` is not available for CAMS
 species (see [§7 Threshold Methods](#7-threshold-methods)).
 
 ### Area filtering
 
-Only four named boxes exist (`src/filter.py`):
-
-| Name | lat / lon box |
-|------|----------------|
-| `europe` | 27–68 N, 15 W–50 E |
-| `nh_extratropics` | 20–90 N, global |
-| `tropics` | 20 S–20 N, global |
-| `north_america` | 10–85 N, 158–50 W |
-
-There is **no China or Asia box**. Use `area: null` for the china network — its
-station list already constrains the geography. Each network is regional anyway
-(AirNow ≈ North America, Airbase ≈ Europe, china_aq ≈ China; AERONET is global), so
-area filtering is usually optional.
-
-> An **unrecognised** area name is not an error: it prints a warning and leaves the
-> data completely unfiltered. Check the Step-4 log line if a run returns more
-> stations than you expected.
+`filter.area` accepts the named areas and boxes of [§9](#region-filterarea), among them `europe`,
+`north_america` (10–85 N, 158–50 W) and `asia` (10–75 N, 50–150 E). An unknown name is an error. Each network is
+regional (AirNow ≈ North America, Airbase ≈ Europe, china_aq ≈ China; AERONET is global), so the area is
+usually not needed.
 
 ### Ready-made configs
 
@@ -1192,11 +1234,12 @@ time (step 3, nearest midnight) and leaves later forecast days untouched.
 | `unknown observation network 'X' (known: [...])` | typo in `network:` | use one of the listed names |
 | `network 'airbase' does not carry variable 'no'` | that pair does not exist | pick a network that carries it (message lists them) |
 | `needs conv='density', which requires ['lnsp', 't_ml137'] [...] but ['t_ml137'] are absent` | a µg/m³ gas pointed at an `*_airnow` model dir | point at the `*_airbase` / `*_china_aq` extraction |
-| `no <network> observation files found for any of the N date(s) tried` (lists the paths tried) | wrong `obs_path`, or root vs dated subdir confusion | compare the printed candidates with the archive table above |
+| `No data was extracted … Observation files are expected as e.g. …` | wrong `obs_path`, or root vs dated subdir confusion | compare the printed paths with the archive table above |
 | `[WARN] ... expid 'X' does not end with '_airbase'` | expid may belong to another network | verify the directory; harmless if the ver0d name is irregular |
 | `[WARN] <file> has no '<obs_var>' variable — treating <date> as a day without obs` | archive gap: that daily file was written without the species (see *Missing observation data* above) | none needed — the day is skipped, the run continues |
-| `[WARN] no obs window for <date> — skipping` | no obs data in that forecast's whole window (missing files, or dates past the archive end) | none needed if occasional; if it hits *every* date, check `obs_path` |
-| `[WARN] no matched rows` on every date | model and obs are from different networks, so station IDs never intersect | make the model dir and `network:` agree |
+| `WARNING: no observations for N dates` | no obs data in the whole window of those forecasts (missing files, or dates past the archive end) | none needed if occasional |
+| `… dates could not be extracted` | model files are missing | see `extract_points.allow_missing_dates` in [Step 3](#step-3--extract-points) |
+| `No data was extracted` although the observation files exist | model and obs are from different networks, so station IDs never intersect | make the model dir and `network:` agree |
 | Scores look wrong but the run "worked" | threshold in the wrong unit | check the unit column in the matrix above |
 
 The Step-3 header echoes the resolved network, obs variable, conversion mode, and the
@@ -1206,7 +1249,9 @@ exact obs paths being tried — check it first when a run comes back empty.
 
 ## 7. Threshold Methods
 
-All methods are specified under `threshold.method` in the config.
+The method is given in `threshold.method`, and the side of the distribution in `threshold.event_type`:
+`above` (events are values **≥** the threshold) or `below` (values **≤** the threshold). See also
+[THRESHOLD_METHODS.md](THRESHOLD_METHODS.md).
 
 ### `fixed`
 
@@ -1215,9 +1260,9 @@ A single global value applied uniformly to all stations and dates.
 ```yaml
 threshold:
   method: "fixed"
+  event_type: "below"
   fixed:
-    value: -10.0
-    event_type: "below"
+    value: -10.0           # in the unit of the scores (°C, m/s, mm)
 ```
 
 Best for: WMO warning thresholds, physical process studies.
@@ -1225,7 +1270,7 @@ Caveat: ignores geographic and seasonal climatological variability.
 
 ### `dataset_climatology`
 
-The Nth percentile of the observations in the current verification dataset (in-sample).
+The Nth percentile of the observations that are verified (in-sample): one value for each forecast day, season and terrain class, over all the stations and dates after the filters.
 
 ```yaml
 threshold:
@@ -1233,7 +1278,6 @@ threshold:
   event_type: "above"
   dataset_climatology:
     percentile: 99
-    use_filtered_data: true
 ```
 
 Best for: quick exploratory runs where no external climatology is available.
@@ -1245,7 +1289,7 @@ Per-station percentile from an **independent historical obs climatology**, pre-c
 
 > **ECMWF users**: the builder (`obs_clim_local/obsclim.py`) retrieves observations from the ECMWF STVL database. Pre-built files for Europe covering 2005–2024 are included in the repository at `obs_clim_local/`.
 >
-> **External users**: the obs climatology builder requires STVL (ECMWF-internal). If you do not have STVL access you cannot generate new climatology files. For your first runs, use `dataset_climatology` instead (see above) — it requires no external files and produces comparable results for a single well-defined verification period.
+> **External users**: the obs climatology builder requires STVL (ECMWF-internal). If you do not have STVL access you cannot generate new climatology files. For your first runs, use `dataset_climatology` instead (see above) — it requires no external files. The events are then the extremes of the whole region, not those of each station.
 
 Stations are matched by nearest lat/lon (≤ 0.1° tolerance).
 
@@ -1255,7 +1299,7 @@ threshold:
   event_type: "below"
   local_obs_climatology:
     path: "/path/to/scorecards4extremes/obs_clim_local"
-    parameter: "2t"      # 2t | tp | 10si
+    parameter: "2t"      # 2t | mx2t | mn2t | 10ff | mx10ff | tp
     percentile: 1        # 1 for cold extremes, 99 for warm/wet
     window_days: 1
     n_years: 20
@@ -1264,25 +1308,40 @@ threshold:
     min_availability_pct: 65
 ```
 
-This method uses **monthly** climatology files (one per calendar month) allowing the threshold to vary seasonally. Produces the most physically consistent and stable results.
+This method uses **monthly** climatology files (one per calendar month) allowing the threshold to vary seasonally. The threshold does not depend on the verification period.
 
 - The files contain integer percentiles only (`q0`…`q100`); `percentile` must be one of them. A
   missing column is reported as a warning and those rows get no threshold — nothing is
   interpolated or extrapolated.
-- The month is taken from the **valid** date. The threshold is assigned to sub-daily rows
-  before daily aggregation (max/min for `mx2t`/`mx10ff`/`mn2t`, mean otherwise).
-- Thresholds are rounded to float32, the precision of the stored observations and forecasts, so
-  values exactly equal to T (e.g. −4.1 °C) count as events in every path. *(Before 2026-12-07 a
-  float64 threshold could misclassify such ties — ~80 of 4 705 events for one mn2t cell; total
-  twMAE/twCRPS were unaffected. Existing results were not recomputed.)*
+- The month is that of the verified day: a 24 h total or a day that ends at 00 UTC on 1 February belongs to
+  January. The threshold is assigned to the daily values.
+- A month without a climatology file is an error, unless `allow_missing_months: true` leaves its cases out.
+- **`min_threshold`** (default: none): cases whose percentile is lower are not verified. At stations that are dry on
+  more days than the percentile (for example p99 in a month with rain on less than 1% of the days), the percentile is
+  0 mm and, without a minimum, every dry day counts as an event. [SCIENCE.md](SCIENCE.md) describes the effect on the
+  scores. With a minimum, the log gives the number of cases left out.
+- Stations without a climatology within `max_match_dist` (default 0.1°) are not verified.
+- Thresholds are rounded to 32-bit precision, that of the stored observations and forecasts, so
+  values equal to T (e.g. −4.1 °C) count as events.
 
 ### `model_percentile`
 
-Percentile of the model 1 forecast distribution (useful for model-relative thresholds).
+Percentile of the forecasts of one model at each station (deterministic mode only).
 
-### `station_climatology` *(ECMWF only — quaver backend)*
+```yaml
+threshold:
+  method: "model_percentile"
+  event_type: "above"
+  model_percentile:
+    percentile: 99
+    model: "fc1"           # fc1 (default) or fc2
+```
 
-Retrieves per-station percentiles from the STVL ECMWF observation climatology database (1980–2009 baseline). Requires the `quaver` backend and ECMWF network access. Not available to external users; use `dataset_climatology` or `local_obs_climatology` instead.
+The same threshold is applied to the observations and to both models. It depends on the bias of the
+chosen model, so it is not recommended to compare models.
+
+The methods `station_climatology` and `area_mean_climatology` are no longer available; use
+`local_obs_climatology`.
 
 ---
 
@@ -1304,7 +1363,7 @@ Retrieves per-station percentiles from the STVL ECMWF observation climatology da
 | Mean Absolute Error | `mae` | MAE over all cases |
 | Root Mean Square Error | `rmse` | RMSE over all cases |
 | Pearson Correlation | `correlation` | Pearson correlation coefficient between forecast and observation |
-| SEEPS | `SEEPS` | **tp24 only** (skipped with a note for other variables). Stable Equitable Error in Probability Space (Rodwell et al. 2010), ECMWF's headline precipitation score; dry/light/heavy categories, lower = better, ≈1 for a no-skill forecast. Computed over **all** cases (not threshold-masked), using a per-station in-sample climatology; stations with dry probability outside [0.1, 0.85] are dropped. |
+| SEEPS | `SEEPS` | **tp24 only** (skipped with a note for other variables). Stable Equitable Error in Probability Space (Rodwell et al. 2010), ECMWF's headline precipitation score; dry/light/heavy categories, lower = better, ≈1 for a no-skill forecast. Computed over **all** cases (not threshold-masked). By default the climatology of each station comes from the verified observations; `scores.seeps: {climatology: local_obs_climatology}` uses the precipitation climatology files (options as in `threshold.local_obs_climatology`). Stations with dry probability outside [0.1, 0.85] are dropped. |
 
 > **SEDI/EDI frequency-bias caveat.** EDI and SEDI are base-rate independent *only* when the
 > forecast frequency bias ≈ 1. The forecasts in this tool are **not bias-corrected**, so a
@@ -1379,8 +1438,6 @@ mean(score_ref)`, where the reference is a climatological forecast scored on the
   CRPSS.
 - Significance for BSS and CRPSS bootstraps the ratio of per-case means (date blocks), so the
   tested difference equals the reported one.
-- *Before 2026-12-07* BSS used the sample event frequency and CRPSS the pooled-observation
-  reference for all methods. Existing scorecards were not recomputed.
 
 **Fair and unbiased ensemble scores (finite-ensemble corrections).** With small ensembles (e.g. 8
 members) the plain estimators are biased, so the tool uses:
@@ -1388,19 +1445,17 @@ members) the plain estimators are biased, so the tool uses:
 - `fCRPS`, `twCRPS`: **fair** CRPS (Ferro 2014) — the pairwise term uses M(M−1); the bootstrap and the
   hit/miss/FA and accuracy/spread decompositions use the same fair form.
 - `Brier` (and therefore `BSS`): **fair** Brier score (p̂ − o)² − p̂(1 − p̂)/(M − 1) for both fixed and
-  per-station thresholds. *(Per-station thresholds used the plain score before 2026-10-15.)*
+  per-station thresholds.
 - `ens_spread`: √(mean over cases of the **unbiased** member variance, ÷(M−1)) — the standard
   spread–skill definition (Leutbecher 2009, ECMWF; Fortin et al. 2014), directly comparable with
-  `ens_mean_rmse`. *(Before 2026-10-15 it was the mean of per-case standard deviations ÷M, about 6.5 %
-  low for 8 members.)* For a perfectly calibrated M-member ensemble, RMSE ≈ √((M+1)/M) · spread.
+  `ens_mean_rmse`. For a perfectly calibrated M-member ensemble, RMSE ≈ √((M+1)/M) · spread.
 - `ens_mean_rmse` (the skill/accuracy side) is the plain RMSE of the ensemble mean, as in ECMWF
   spread–error plots; its expected square is (1 + 1/M)σ², so it is inflated for small ensembles.
   `ens_mean_rmse_fair` = √(MSE − s²/M) removes that, for comparisons across ensemble sizes.
 - `spread_skill_ratio` (all cases) and `extreme_spread_skill_ratio` (cases where the observation
   reaches T): **size-corrected** √((M+1)/M) · spread / RMSE, so a statistically consistent ensemble
   scores 1 for any M on `spread_skill_ratio` (all backends). `extreme_spread_skill_ratio` stays
-  below 1 even for a consistent ensemble because the cases are selected on the observation. *(Before 2026-10-15 the extreme ratio had no size factor, so a
-  perfect 8-member ensemble read ≈ 0.94; the general ratio is new.)*
+  below 1 even for a consistent ensemble because the cases are selected on the observation.
 - `twCRPS_spread`: the fair dispersion term of twCRPS (members chained at T), not a standard deviation.
 
 `reliability` remains the reliability term of the plain Brier decomposition (a calibration diagnostic).
@@ -1506,29 +1561,25 @@ scores:
 ```
 
 **Why the levels stop at 0.98.** With M members the empirical ensemble quantile is resolved
-only up to about α = M/(M+1) (0.98 for 50 members). The previous defaults (0.99, 0.995, 0.999,
-used from 2026-09 to 2026-12-07) all lie between the two largest of 50 members, so the three
-levels were nearly the same statistic (the ensemble maximum; on average q̂_0.999 − q̂_0.99 ≈
-0.15 K for mx2t). At those levels twQS measured mainly how far the observation exceeded the whole
-ensemble (96–99 % of the score came from under-forecasts, since over-forecasts are weighted by
-1 − α), and it depended on ensemble size: a perfect 50-member ensemble scored about 3× worse at
-α = 0.999 than its own true quantile. Levels at or below M/(M+1) avoid this.
+only up to about α = M/(M+1) (0.98 for 50 members). Higher levels (0.99, 0.995, 0.999) all lie between
+the two largest of 50 members, so they are nearly the same statistic, the ensemble maximum (on average
+q̂_0.999 − q̂_0.99 ≈ 0.15 K for mx2t). There twQS measures mainly how far the observation exceeds the whole
+ensemble (96–99 % of the score comes from under-forecasts, since over-forecasts are weighted by
+1 − α), and it depends on the ensemble size: a perfect 50-member ensemble scores about 3× worse at
+α = 0.999 than its own true quantile.
 
 **Relation to twCRPS.** `twCRPS = 2 ∫₀¹ twQS_α dα` (exact for the standard CRPS; the fair
 CRPS used here differs by ~1 %). twCRPS integrates every level α, and for mx2t (p99, 50
 members) about 90 % of it comes from α < 0.9 and only ~1 % from α ≥ 0.98. twQS at fixed α is
 one slice of that integrand, so the two scores can change by very different amounts (e.g.
-−69 % for twQS at the old deep levels vs −26 % for twCRPS in the same cell) without either being
+−69 % for twQS at levels of 0.99 and above vs −26 % for twCRPS in the same cell) without either being
 wrong. Use `diagnostics/ensemble/diagnose_ens_extremes.py` (panel 3) to see twQS over all α.
 
 **Comparing ensembles of different size.** The quantile estimate near the tail depends on M,
 so twQS comparisons are cleanest for ensembles with the same number of members.
 
 Column-name format: multiples of 0.01 use the 3-digit code (`q090`, `q002`); finer levels use a
-4-digit code (`q0995`, `q0001`). `src/plot.py` recognises all current and earlier level names,
-so existing results still plot. Existing scorecards were **not** recomputed: results produced
-before 2026-12-07 with the default levels contain `q099/q0995/q0999` (or `q001/q0005/q0001`)
-columns, and their `tw_quantile_score` significance was tested on the most extreme level only.
+4-digit code (`q0995`, `q0001`).
 
 ---
 
@@ -1546,6 +1597,8 @@ Rows are filtered by the month of the **initialisation date** (`data['date']`), 
 | SON | Sep, Oct, Nov |
 | ASO | Aug, Sep, Oct |
 
+Other groups of months can be given by their initials (`"JJAS"`) or as lists of month numbers (`[[8, 9, 10, 11]]`).
+
 ### Orography (terrain complexity)
 
 Classified by `sdfor` — the **sub-grid standard deviation of orography** (in metres). This field is interpolated from the `sdfor_path` GRIB file to station locations during extraction.
@@ -1558,77 +1611,91 @@ Classified by `sdfor` — the **sub-grid standard deviation of orography** (in m
 
 ### Coastal station removal
 
-Stations with `lsm < coastal_lsm_threshold` (default 0.9) are considered coastal and removed. With the
-`quaver_extract` backend a single common land-sea mask (IFS static analysis) is interpolated to the
-stations, so both models are filtered identically.
-
-> **Ensemble runs before 2026-10-15:** the streaming ensemble scoring path did not apply
-> `remove_coastal_stations` (nor `filter.area`, below) — ensemble scorecards kept coastal stations even
-> when configured to remove them. Both filters are now applied in the deterministic and the ensemble
-> path; re-score older ensemble results (no re-extraction needed) to make them consistent.
+Stations with `lsm ≤ coastal_lsm_threshold` (default 0.9) are considered coastal and removed. One land-sea mask is
+used for both models, so both are verified at the same stations.
 
 ### Region (`filter.area`)
 
-`extract_points.area` limits the **extraction** to a box. `filter.area` selects a region **after**
-extraction, from data extracted over a larger box — it only acts when `extract_points.area` is `null`
-(otherwise the data are already cut and the setting is ignored with a warning). This allows one
-expensive extraction to be scored for several regions:
+`extract_points.area` limits the **extraction**. `filter.area` selects a region of the extracted data, so that one
+extraction can be scored for several regions. It must be inside the extraction area; otherwise the run stops.
+An area can be:
+
+- a name of the table (`src/areas.py`),
+- a box `[North, West, South, East]` in degrees, with longitudes from −180 to 180,
+- for `filter.area` only, a combination: `{include: [europe, asia], exclude: [[45, 5, 40, 20]]}`.
 
 | Named area | Box [N, W, S, E] |
 |------------|------------------|
 | `europe` | 68, −15, 27, 50 |
-| `france` | 51.5, −5.5, 42, 8.5 (filter only) |
+| `france` | 51.5, −5.5, 42, 8.5 |
 | `nh_extratropics` | 90, −180, 20, 180 |
 | `tropics` | 20, −180, −20, 180 |
-| `nh_extratropics_tropics` | 90, −180, −20, 180 (extract once, then split) |
+| `nh_extratropics_tropics` | 90, −180, −20, 180 |
+| `north_america` | 85, −158, 10, −50 |
+| `asia` | 75, 50, 10, 150 |
 
-Pattern: extract with `extract_points.area: nh_extratropics_tropics`, then score two configs that point
-at the same `output_path` with `extract_points.area: null` and `filter.area: nh_extratropics` (with an
-orography split) / `filter.area: tropics` (e.g. `orography_type: null`). `scripts/plot_combined_regions.py`
-draws both as one scorecard (§12). Note that tropical regions have far fewer stations with a usable
+Example: extract with `extract_points.area: nh_extratropics_tropics`, then score two configurations with the same
+`extract_points` block and `filter.area: nh_extratropics` (with terrain classes) and
+`filter.area: tropics` (`orography_type: null`). `scripts/plot_combined_regions.py`
+draws both as one scorecard (§13). Note that tropical regions have far fewer stations with a usable
 20-year obs climatology, so `local_obs_climatology` thresholds rest on a thinner sample there.
 
 ### Quality control
 
-- **Temperature**: obs outside `[min_valid_temperature, max_valid_temperature]` (°C) are removed.
-- **Precipitation**: obs above `max_valid_precipitation` (mm) are removed.
+Values outside physical limits (missing-value codes, sensor errors) are removed. A case is removed for both models.
 
-> **Note:** Gaussian mean±N·std outlier ("sigma clipping") removal has been removed from the pipeline. It is statistically invalid for skewed fields such as `tp24`, where it strips the genuine extreme tail being verified. Only the physical-validity caps above are applied.
+| Variables | Limits (default) | Options | Checked |
+|---|---|---|---|
+| `2t`, `mx2t`, `mn2t` | −60 to 60 °C | `min_valid_temperature`, `max_valid_temperature` | observations and forecasts |
+| `10ff`, `mx10ff` | 0 to 70 m/s | `min_valid_wind_speed`, `max_valid_wind_speed` | observations and forecasts |
+| `tp24` | ≥ 0, no upper limit | `max_valid_precipitation` | observations |
+
+The limit of the wind speed is a compromise. Observed values above 70 m/s are nearly always errors (in one year of
+6-hourly observations in Europe there were 532, while no forecast exceeded 32 m/s) and a few of them change the
+squared errors of the tail. Some errors remain below the limit: in the same data there were 330 values between 50 and
+70 m/s, also with weak winds in the forecasts. A lower limit, such as 50 m/s, removes them where winds of that
+strength do not occur. No statistical outlier test is made, because it would remove the real extremes that
+are verified.
 
 ---
 
 ## 10. Output Files and Directory Structure
 
 ```
-/perm/user/results/my_experiment/
-├── scores_by_leadtime_2t_DJF_flat.csv                 ← per-lead-time scores + CIs
-├── overall_scores_2t_DJF_flat.csv                     ← period-aggregated scores
-├── scores_by_leadtime_2t_DJF_complex.csv
-├── ...
-├── heatmap_smooth_twMAE_2t_modelA_vs_modelB_DJF.png   ← one heatmap per score
-├── heatmap_smooth_twCRPS_2t_modelA_vs_modelB_DJF.png
-├── ...
-└── heatmap_smooth_panel_2t_modelA_vs_modelB_DJF.png   ← 4-panel summary scorecard
+/path/to/results/my_experiment/
+├── scores_by_leadtime_2t_DJF_flat.csv        ← scores of each forecast day, with their significance
+├── overall_scores_2t_DJF_flat.csv            ← means over the forecast days
+├── settings_2t_DJF_flat.json                 ← settings that produced these scores
+├── ...                                       ← the same three files for each season and terrain class
+├── observation_counts_2t.csv                 ← number of cases of each condition and forecast day
+├── heatmap_smooth_twMAE_2t_modelA_vs_modelB_all_conditions.png   ← one scorecard per score
+├── heatmap_smooth_panel_2t_modelA_vs_modelB_all_conditions.png   ← four scores (ensemble mode)
+└── line_plots/
 ```
 
-Heatmap filenames follow `heatmap_smooth[_<score>]_<variable>_<model1>_vs_<model2>_<season>.<format>`
-(the `_smooth` segment is dropped when `heatmap_style: "normal"`; `<format>` follows `plot.format`).
-Terrain classes are column groups **within** each figure, not separate files.
+The names of the figures are explained in [Step 9](#step-9--plot). The names of the score files contain the threshold for
+the methods `fixed` (`_30mm`) and `dataset_climatology` (`_99th`).
 
 ### CSV format
 
-Each score CSV contains one row per forecast lead time with columns:
+`scores_by_leadtime_*.csv` has one row per forecast day:
 
-```
-lead_time | fc1_ETS | fc2_ETS | ETS_diff | ETS_ci_lower | ETS_ci_upper | ...
-```
+| Column | Content |
+|---|---|
+| `forecast_day`, `step_range`, `lead_time` | forecast day and its steps |
+| `threshold` | threshold (mean over the cases when it varies) |
+| `n_samples`, `n_exceedances` | number of cases and of observed events |
+| `<score>_fc1`, `<score>_fc2` | score of model 1 and model 2 |
+| `<score>_diff` | difference, model 2 − model 1 |
+| `<score>_diff_ci_low`, `<score>_diff_ci_high` | confidence interval of the difference (with bootstrap) |
+| `<score>_is_significant` | the interval does not contain zero |
 
 `{score}_diff` in the CSV is a plain **absolute** difference: `fc2 − fc1` (model2 minus model1),
 for every score including twMAE/twRMSE — it is not a percentage.
 
 The **heatmap color/annotation** shown in the PNGs is computed separately at plot time (not
-stored in the CSV) and is a percentage, normalized differently depending on the score type —
-and the color convention flips between the two groups:
+stored in the CSV) and is a percentage, whose definition depends on the score type. Blue always means that
+model 2 is better:
 
 - Error-type scores (`twMAE`, `twRMSE`, `mae`, `rmse`, `SEEPS`, the twMAE decomposition columns,
   `CRPS`, `twCRPS`, the `twCRPS_hits`/`_misses`/`_FA`/`_accuracy` decomposition columns,
@@ -1658,55 +1725,53 @@ and the color convention flips between the two groups:
 
 ## 11. Ensemble Mode
 
-Set `mode: "ensemble"` and list `steps` instead of `forecast_days`.
-
-### Config differences from deterministic
+Set `mode: "ensemble"`. The forecast days are given as in the deterministic mode (`forecast_days` and
+`lead_time_frequency`) or as a list of `steps`. All the pipeline steps, filters and threshold methods
+are the same, except `model_percentile`, which is only deterministic. The CAMS and harp sources are only
+deterministic too.
 
 ```yaml
 mode: "ensemble"
 steps: [24, 48, 72, 96, 120, 144, 168, 192, 216, 240]
 
 ensemble:
-  n_members: 50
-  include_control: true   # include control member (member 0) as member 51
+  n_members: 50           # number of perturbed members
+  include_control: true   # use the control forecast as an additional member (member 0)
 ```
 
 ### Comparing ensembles of different sizes / missing control members
 
 Model 1 and model 2 do **not** need the same number of members. All ensemble
-scores (twCRPS, Brier, ens_mean_bias, etc.) are computed **independently per
-model** from whatever `fc{1,2}_member_*` columns that model actually has, so
-e.g. a 51-member ensemble (control + 50 perturbed) can be compared directly
+scores (twCRPS, Brier, ens_mean_bias, etc.) are computed from all the members of each
+model, so e.g. a 51-member ensemble (control + 50 perturbed) can be compared directly
 against a 50-member one (perturbed only, no archived control) — nothing
-needs to be padded or truncated to match.
+needs to be padded or truncated to match. Give the number of members of a model with
+`read_data.forecast_modelN.n_members` when it differs from `ensemble.n_members`, or with `number: "1/to/8"` in
+its `mars` or `quaver` block. All the members must be in the forecasts of every date and step: a date with
+fewer members is an error, because the scores of a date would come from another ensemble.
 
 For ensembles made only of perturbed members (e.g. an 8-member `rd` experiment with no control
 anywhere), the simplest setup is `ensemble: {n_members: 8, include_control: false}` with
 `number: "1/to/8"` for both models — no control is requested at all.
 
-When a model has no archived control member (common for research/`rd`
-experiments), configure how to handle it per model under its `mars:` (method
-2) or `quaver:` (method 3) block with `control_source`:
+When only one of the models has no control forecast (common for research experiments), say it in the block of
+its source (`local_grib`, `mars` or `quaver`) with `control_source`. A control that is expected and not found is an
+error:
 
 ```yaml
 read_data:
   forecast_model2:
     name: "j1l9_ens"
-    source: "mars"          # or "quaver" for method 3 (same control_source keys)
+    source: "mars"
     mars:
       class: rd
       expver: "j1l9"
       # ... other mars keys ...
       control_source:
-        mode: "omit"        # this model simply has no control member (default
-                             # if control_source is unset AND retrieval fails:
-                             # falls back to perturbed-only automatically with
-                             # a [WARN] print — set 'omit' to skip the attempt
-                             # entirely and avoid that per-date retrieval cost)
+        mode: "omit"        # this model has no control forecast
 ```
 
-Or substitute a **different experiment's deterministic run** as the control
-(e.g. a sibling research experiment that WAS run deterministically):
+With the sources `mars` and `quaver`, the deterministic run of **another experiment** can be used as control:
 
 ```yaml
       control_source:
@@ -1714,31 +1779,19 @@ Or substitute a **different experiment's deterministic run** as the control
         class: rd            # MARS identity of the substitute control run
         expver: "j1l8"        # (required: class + expver)
         type: fc              # optional, default "fc"
-        stream: oper           # optional (method 2 only omits if unset;
-                                # method 3/quaver defaults to "oper")
+        stream: oper           # optional
         # model / grid / database: optional, inherited from this model's own
         # mars/quaver block if not given here
 ```
 
-`mode: "own"` (or omitting `control_source` entirely) is the default: control
-is retrieved from the SAME experiment as the perturbed members, exactly as
-before. This currently applies to methods 2 (`mars`) and 3 (`quaver`); method
-1 (`local_grib`) already tolerates a pre-staged GRIB file with no control
-field (falls back to perturbed-only automatically) but does not support
-substituting an external control file.
+The default, `mode: "own"`, takes the control from the same experiment as the perturbed members.
 
-### Extraction differences
+### Differences in the calculation
 
-- Ensemble extraction is handled by `src/extract_points_ensemble.py`
-- Per-date files are saved in a `_tmp/` subfolder during extraction; on completion they are merged into per-day parquet files
-- Each parquet row contains `fc1_member_0 … fc1_member_50` and `fc2_member_0 … fc2_member_50` columns by default — but the two counts can differ (see above) if one model has no control member
-- Lapse-rate correction is applied **per member**
-
-### Scoring differences
-
-- Sub-daily steps (e.g. 6-hourly) are **aggregated to daily means** before scoring when `method: local_obs_climatology` is active
-- Worker processes are capped at 4 to avoid memory spikes during parallel bootstrap
-- Bootstrap `n_samples: 200` is recommended for large ensemble jobs (reduces run time ~5×)
+- The lapse-rate correction is applied to **each member** during the extraction.
+- The data are read one forecast day at a time, to limit the memory.
+- Memory and run time depend on the number of members; see [COMPUTING.md](COMPUTING.md).
+- Extraction can be divided into several jobs: see *Chunked extraction* in [§15](#15-batch-submission-on-ecmwf-hpc).
 
 ---
 
@@ -1793,7 +1846,7 @@ sbatch obs_clim_local_Italy/run.sh
 
 ### `diagnostics/deterministic/diagnose_extremes.py` — Comprehensive single-condition diagnostics
 
-Produces **9 diagnostic figures** for a specific (day, season, orography, threshold) combination, numbered in reading order (`1_…` to `9_…`). Reads from the extracted parquet files; the main pipeline must have completed through Step 3 first. Thresholds are per station (`local_obs_climatology`), assigned to sub-daily rows before daily aggregation and with the pipeline's `≥`/`≤` event definition, so the counts and twMAE match the scorecard CSV.
+Produces **9 diagnostic figures** for a specific (day, season, orography, threshold) combination, numbered in reading order (`1_…` to `9_…`). Reads from the extracted parquet files; the main pipeline must have completed through Step 3 first. Thresholds are per station (`local_obs_climatology`), with the filters, daily values and event definition (`≥`/`≤`) of the pipeline, so the counts and twMAE match the scorecard CSV.
 
 ```bash
 python diagnostics/deterministic/diagnose_extremes.py \
@@ -1847,18 +1900,9 @@ python diagnostics/deterministic/diagnose_det_extremes_simple.py \
 
 Pools data across the requested forecast days. Output PNG saved to `{save.output_directory}/`.
 
-> **Archived ensemble scripts (2026-12-07).** One-off or superseded ensemble analyses were moved
-> to `_archive/diagnostics/ensemble/` (`diagnose_twcrps_simple`, `analyse_ens_tw_discrepancy`,
-> `plot_tail_diagnostics`, `analyse_ensemble_mechanisms`, `plot_ensemble_comparison`,
-> `analyse_10ff_discrimination`, `analyse_warm_extremes_discrimination`,
-> `analyse_intensity_vs_occurrence_tp24`, `plot_twmae_vs_twcrps_MJJ`,
-> `twcrps_decomposition_detail_MJJ`). Several used pooled thresholds, skipped the daily
-> aggregation or were hard-coded to one experiment. `diagnose_ens_extremes.py` covers their
-> purpose and reproduces the scorecard values exactly.
-
 ### `diagnostics/ensemble/diagnose_ens_extremes.py` — Comprehensive ensemble diagnostics (twCRPS vs quantile score)
 
-Probabilistic counterpart of `diagnostics/deterministic/diagnose_extremes.py`. Built specifically to explain **why the threshold-weighted CRPS (`twCRPS`) and the threshold-weighted quantile score (`tw_quantile_score`) can rank two ensembles differently**. It reproduces the pipeline's *exact* ensemble scoring path (Step 5 threshold on sub-daily data → Step 5b daily aggregation → `ens_scores.calculate_ensemble_scores`), so every number matches the heatmap CSV for the corresponding `(season, orography, forecast_day)` cell. The multi-GB per-day parquet is read in chunks to stay within memory.
+Probabilistic counterpart of `diagnostics/deterministic/diagnose_extremes.py`. Built specifically to explain **why the threshold-weighted CRPS (`twCRPS`) and the threshold-weighted quantile score (`tw_quantile_score`) can rank two ensembles differently**. It uses the ensemble scoring path of the pipeline (filters → daily values → threshold → `ens_scores.calculate_ensemble_scores`), so every number matches the heatmap CSV for the corresponding `(season, orography, forecast_day)` cell. The multi-GB per-day parquet is read in chunks to stay within memory.
 
 ```bash
 python diagnostics/ensemble/diagnose_ens_extremes.py \
@@ -1887,7 +1931,7 @@ twQS mainly measures how often and by how much the observation exceeds all membe
 
 **Figure 2 — `ens_calibration_*.png`** (three panels): rank (Talagrand) histogram (U-shape → under-dispersive), spread–skill diagram (spread defined as in `spread_skill_ratio`, i.e. √((M+1)/M · mean unbiased variance), binned by spread; above 1:1 → under-dispersive/over-confident), and reliability diagram for `P(exceed T)` annotated with BSS.
 
-The tool applies the same filters as the ensemble scoring path in `src/run.py` (area, coastal `lsm > threshold`, 2t-family QC, tp24 cap, season, orography), assigns the threshold on sub-daily rows and then aggregates to daily values, so its scores match the heatmap CSV exactly (checked for mx2t, 50 members, Europe, day 3, flat). For a ~300 000-case cell with 50 members it needs ~3 minutes and up to ~96 GB of memory; submit it as a batch job (`.venv/bin/python`, which provides the `scores` package).
+The tool applies the same filters, daily values and thresholds as the pipeline, so its scores match the heatmap CSV. For a ~300 000-case cell with 50 members it needs ~3 minutes and up to ~96 GB of memory; submit it as a batch job (`.venv/bin/python`, which provides the `scores` package).
 
 ### `diagnostics/qq/plot_qq_extremes.py` — Q-Q plot (warm + cold + cold-zoom panels)
 
@@ -1929,7 +1973,7 @@ python diagnostics/stations/plot_station_diagnostics.py ./extracted_points/2t \
 
 ### `diagnostics/verification/plot_score_lines.py` — Score lines vs lead time and season
 
-Re-plots the score line plots of Step 9 (see *What gets produced* in the plotting section) for a results directory that already exists, from its `scores_by_leadtime_*.csv` files. No recomputation and no extracted data are needed. The plotting code is in `src/line_plots.py`, shared with Step 9, so both give identical figures; the tool was originally contributed on the CAMS branch.
+Re-plots the score line plots of Step 9 (see *What gets produced* in the plotting section) for a results directory that already exists, from its `scores_by_leadtime_*.csv` files. No recomputation and no extracted data are needed. The plotting code is in `src/line_plots.py`, shared with Step 9, so both give identical figures.
 
 - `lines_vs_leadtime_<score>_<tag>`: score against forecast day; rows = terrain classes, columns = seasons.
 - `lines_vs_season_<score>_<tag>`: score against season; rows = terrain classes, columns = selected forecast days (only when the results contain at least two seasons).
@@ -1963,7 +2007,7 @@ python scripts/plot_combined_regions.py <nh_config.yaml> <tropics_config.yaml> <
 ```
 
 Reads the `scores_by_leadtime` CSVs of an NH-extratropics run (orography split) and a tropics run
-(unsplit) that share one extraction (§8, *Region*), and redraws every score as one heatmap with columns
+(unsplit) that share one extraction (§9, *Region*), and redraws every score as one heatmap with columns
 NH FLAT | NH HILLY | NH COMPLEX | TROPICS through the normal plotting code (same colours, limits and
 significance boxes).
 
@@ -2011,63 +2055,58 @@ but it is straightforward to produce from any tabular observation dataset.
 
 ### File structure
 
-A Geopoints file looks like this (the `#GEO` header is mandatory):
+One file for each **valid time**, with one row per station. The recommended layout has named columns, separated by
+spaces or tabs:
 
 ```
 #GEO
-FORMAT XYV
-DATE 20240101
-TIME 000000
+#FORMAT NCOLS
+#COLUMNS
+stnid latitude longitude level date time elevation value_0
 #DATA
-lat       lon       height   date      time  value
-48.2000   16.3667   198.0    20240101  0     -3.5
-51.4667   -0.4500    25.0    20240101  0      2.1
-47.8000    2.5000   152.0    20240101  0      0.8
-...
+11035 48.2000 16.3667 0 20240101 0 198.0 269.65
+03772 51.4667 -0.4500 0 20240101 0 25.0 275.25
 ```
 
-- `lat`, `lon`: station coordinates in decimal degrees
-- `height`: station elevation in metres above sea level
-- `date`: YYYYMMDD
-- `time`: HHMMSS (use 000000 for 00 UTC)
-- `value`: the observed variable value in the units expected by the pipeline
-  (°C for 2t, mm for tp24, m/s for 10ff)
+| Column | Content | Needed |
+|---|---|---|
+| `latitude`, `longitude` | station position, decimal degrees | yes |
+| `value_0` | observed value | yes |
+| `elevation` | station height in m above sea level | for the lapse-rate correction of temperature |
+| `stnid` | station identifier, without spaces | no; without it the position is used |
+| `level`, `date`, `time` | not used by the tool; the valid time is that of the **file name** | no |
 
-### Naming convention
+- **Units**: temperature in K or °C (recognised automatically), wind speed in m/s, 24 h precipitation in mm.
+- `tp24` is the total of the 24 h that **end** at the valid time.
+- Leave out the stations without a value (or give them the value `3e+38`).
+- The traditional Geopoints layout without column names (`lat long level date time value`) is also
+  accepted. Its `level` is taken as the height of the station.
 
-The pipeline (`src/read_data.py`) looks for files named:
+### Names
 
-| Variable | Pattern 1 | Pattern 2 |
-|----------|-----------|-----------|
-| `2t` | `2t_YYYYMMDD.gpt` | `2t_obs_YYYYMMDD00.geo` |
-| `tp24` | `tp24_YYYYMMDD.gpt` | `tp24_obs_YYYYMMDD00.geo` |
-| `10ff` | `10ff_YYYYMMDD.gpt` | `10ff_obs_YYYYMMDD00.geo` |
+`<variable>_obs_YYYYMMDDHH.geo`, where the variable is `2t` (also for `mx2t` and `mn2t`), `10ff` (also for `mx10ff`) or `tp24`,
+for example `2t_obs_2024010106.geo`. All the files are in the folder `read_data.local_gpt.path`.
 
-All files for the verification period must be in the directory specified by
-`read_data.local_gpt.path`.
+A forecast of day 1 with `lead_time_frequency: 6` that starts on 1 January 2024 needs the files of 1 January at 06, 12 and 18 UTC and
+of 2 January at 00 UTC.
 
-### Converting your observations to Geopoints format
+### Converting your observations
 
-If your observations are in a different format (CSV, NetCDF, etc.), convert
-them with a short Python script before running the pipeline:
+Example for a CSV file with the columns `station`, `lat`, `lon`, `elev`, `time` and `value`:
 
 ```python
 import pandas as pd
 
-# Example: convert a CSV with columns lat, lon, elev, date, value
-df = pd.read_csv("my_obs.csv")
+variable = "2t"
+df = pd.read_csv("my_obs.csv", dtype={"station": str}, parse_dates=["time"]).dropna(subset=["value"])
 
-for date, group in df.groupby("date"):
-    lines = ["#GEO", "FORMAT XYV", f"DATE {date}", "TIME 000000", "#DATA",
-             "lat       lon       height   date      time  value"]
-    for _, row in group.iterrows():
-        lines.append(
-            f"{row.lat:.4f}  {row.lon:.4f}  {row.elev:.1f}  "
-            f"{date}  0  {row.value:.2f}"
-        )
-    out_file = f"2t_{date}.gpt"
-    with open(out_file, "w") as f:
-        f.write("\n".join(lines))
+for time, group in df.groupby("time"):
+    with open(f"{variable}_obs_{time:%Y%m%d%H}.geo", "w") as f:
+        f.write("#GEO\n#FORMAT NCOLS\n#COLUMNS\n"
+                "stnid latitude longitude level date time elevation value_0\n#DATA\n")
+        for row in group.itertuples():
+            f.write(f"{row.station} {row.lat:.4f} {row.lon:.4f} 0 {time:%Y%m%d} {time:%H%M} "
+                    f"{row.elev:.1f} {row.value:.2f}\n")
 ```
 
 ### Where to obtain synoptic observations
@@ -2076,11 +2115,8 @@ for date, group in df.groupby("date"):
   national meteorological services and global archives such as
   [NCEI ISD](https://www.ncei.noaa.gov/products/land-based-station/integrated-surface-database)
   or [OGIMET](https://www.ogimet.com).
-- **ERA5 station-level diagnostics** or **SEVIRI AMVs** from the
-  [Copernicus Climate Data Store (CDS)](https://cds.climate.copernicus.eu)
-  can supplement surface obs for some applications.
 - At ECMWF, observations are available from STVL (the internal observation
-  server) via the `quaver` backend or `vtb.media.stvl_retrieve()`.
+  server) with `observation_source: "stvl"` or the backend `quaver_extract`.
 
 ---
 
@@ -2111,12 +2147,12 @@ scancel <JOBID>
 
 The pipeline supports **incremental restart** without re-doing already completed work:
 
-- **Extraction** (`skip_extraction_if_exists: false`): Per-date progress is cached in `_tmp/`. On resubmission, already-extracted dates are skipped automatically.
-- **Scoring** (`skip_scoring_if_exists: true`): If score CSVs already exist, the scoring step is skipped entirely.
+- **Extraction**: the finished dates are kept in `_tmp/`. A run submitted again continues with the remaining ones.
+- **Scoring** (`skip_scoring_if_exists: true`): the seasons and terrain classes with saved scores are not calculated again.
 
 ### Chunked extraction and automatic merge + scoring
 
-`quaver_extract` processes dates serially, so long periods are split into date chunks that run as
+The extraction works one date after another, so long periods are split into date chunks that run as
 parallel jobs, then merged and scored automatically:
 
 ```bash
@@ -2128,7 +2164,8 @@ sbatch scripts/watch_and_score.sh configs/.../my_config.yaml 4 [extra_config.yam
   and its own `<output_path>_chunkN`; `job_ids.txt` lists their jobs.
 - `watch_and_score.sh` waits for the chunk jobs, resubmits incomplete chunks (they resume from their
   per-date `_tmp` cache), then submits one 128 GB job that merges the chunks
-  (`chunk_extraction.py merge`) and scores the base config.
+  (`chunk_extraction.py merge`) and scores the base config. The merge stops when a chunk or a day is missing, when two
+  chunks have the same dates, or when they were made with different settings.
 - **Extra configs** (optional arguments) are further scoring runs over the *same* merged extraction —
   e.g. a `filter.area: tropics` config next to an NH one. They are submitted with
   `--dependency=afterany:<merge+score job>` and `S4E_REQUIRE_EXTRACTED=1`.

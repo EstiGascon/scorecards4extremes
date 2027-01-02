@@ -9,7 +9,7 @@ workflow, but some features depend on ECMWF-internal services — see
 
 ## Requirements
 
-- **Python ≥ 3.10**
+- **Python ≥ 3.11**
 - **ecCodes** system library (for GRIB reading)
 - **PROJ ≥ 9** and **GEOS** libraries (for Cartopy / Shapely)
 - **Metview** binary (for point extraction, Step 3)
@@ -106,21 +106,17 @@ export METVIEW_PYTHON_START_TIMEOUT=30
 
 ---
 
-## Step 5 — (ECMWF HPC only) Update the SLURM submission scripts
+## Step 5 — (ECMWF HPC only) Batch jobs
 
-Before submitting batch jobs, update `scripts/submit_job.sh` and
-`scripts/submit_diagnose.sh` to point to your own clone of the repository:
-
-1. Change the `#SBATCH --chdir=` line to the actual path where you checked
-   out the repository.
-2. Change the `source ... .venv/bin/activate` line to the correct path to
-   your venv.
+The job scripts need no changes. Submit them from the main folder of your clone, the one with
+`run.py`; they use the environment `.venv` of that folder and write the logs there:
 
 ```bash
-# Example — edit these two lines in scripts/submit_job.sh:
-#SBATCH --chdir=/home/<your_username>/scorecards4extremes
-source /home/<your_username>/scorecards4extremes/.venv/bin/activate
+cd /path/to/scorecards4extremes
+sbatch scripts/submit_job.sh my_run.yaml
 ```
+
+The jobs of `obs_clim_local/` and `obs_clim_local_Italy/` are submitted from their own folder.
 
 ---
 
@@ -145,24 +141,20 @@ internal services or packages:
 
 | Feature | Requires | Alternative for external users |
 |---------|----------|-------------------------------|
-| `source: quaver` forecast data | Quaver/MARS ECMWF service | Use `source: local_grib` with GRIB files obtained via any means (e.g. CDS, own NWP model) |
-| `observation_source: quaver` | STVL ECMWF observation database | Use `observation_source: local_gpt` with Geopoints files converted from your own obs data |
+| `source: mars` and `source: quaver` forecast data | MARS (ECMWF) | Use `source: local_grib` with GRIB files obtained via any means (e.g. CDS, own NWP model) |
+| `observation_source: stvl` and `quaver` | STVL ECMWF observation database | Use `observation_source: local_gpt` with Geopoints files converted from your own obs data |
 | `threshold.method: local_obs_climatology` | Pre-built climatology files from STVL (obs climatology builder requires STVL access) | Use `threshold.method: dataset_climatology` — computes the percentile directly from the observations in your verification dataset; no external files needed |
-| `threshold.method: station_climatology` | STVL (1980–2009 baseline) | Use `dataset_climatology` or `fixed` |
 | `scripts/extract_tp24_obs.py` obs builder | `vtb` (ECMWF-internal Python package) | Not available externally; obtain tp24 obs via ERA5 CDS or national networks in Geopoints format |
 
 For the standard external workflow use:
 ```yaml
 read_data:
   forecast_model1:
-    source: local_grib
-    ...
+    source: local_grib        # and the other keys, see config_example.yaml
   forecast_model2:
-    source: local_grib
-    ...
+    source: local_grib        # and the other keys, see config_example.yaml
   observation_source: local_gpt
 
 threshold:
-  method: dataset_climatology
-  ...
+  method: dataset_climatology        # and the other keys, see config_example.yaml
 ```

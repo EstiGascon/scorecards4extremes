@@ -357,6 +357,6 @@ def test_ens_mean_rmse_fair_recovers_infinite_ensemble_error():
 def test_spread_skill_ratio_plotted_by_closeness_to_one():
     assert "spread_skill_ratio" in plot._ENSEMBLE_SCORES and "ens_mean_rmse_fair" in plot._ERROR_SCORES
     # 0.8 -> 0.9 (closer to 1) and 1.2 -> 1.1 (closer to 1) are both improvements (positive, blue)
-    up, down = plot._signed_pct("spread_skill_ratio", [0.8, 1.2], [0.9, 1.1])
+    up, down = plot.percentage_difference("spread_skill_ratio", [0.8, 1.2], [0.9, 1.1])
     assert up > 0 and down > 0
-    assert plot._signed_pct("extreme_spread_skill_ratio", [1.0], [1.3])[0] < 0   # moved away from 1
+    assert plot.percentage_difference("extreme_spread_skill_ratio", [1.0], [1.3])[0] < 0   # moved away from 1

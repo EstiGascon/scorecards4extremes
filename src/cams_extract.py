@@ -37,7 +37,6 @@ variables (see filter.py).
 """
 
 import re
-import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -45,6 +44,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from extraction_cache import extract_dates
 from utils import compute_steps
 
 STEP_TOL_H = 1.5   # +/- window (h) for assigning an obs to a 3-hourly model step
@@ -457,7 +457,7 @@ def _aggregate_obs_to_steps(obs, base_dt, steps):
     """Average obs per (site_id, step) where step = nearest model step (+/- tol)."""
     steps_set = set(int(s) for s in steps)
     offset_h = (obs["time"] - base_dt).dt.total_seconds() / 3600.0
-    step_bin = (offset_h / 3.0).round() * 3
+    step_bin = np.floor(offset_h / 3.0 + 0.5) * 3        # halfway goes to the later step
     keep = ((offset_h - step_bin).abs() <= STEP_TOL_H) & step_bin.isin(steps_set)
 
     binned = obs.loc[keep].assign(step=step_bin[keep].astype(int))
@@ -495,7 +495,8 @@ def _align(obs, model1, model2, res):
     col2 = f"{res['model_var']}_{model2['expid']}"
     agg = _attach_model_values(agg, model2, col2)
 
-    aligned = agg[agg[col1].notna()].copy()
+    # both models are verified with the same observations
+    aligned = agg[agg[col1].notna() & agg[col2].notna()].copy()
     aligned["valid_time"] = pd.to_datetime(
         [base_dt + timedelta(hours=int(s)) for s in aligned["step"]])
     return aligned.sort_values(["site_id", "step"]).reset_index(drop=True), col1, col2
@@ -522,10 +523,7 @@ def _to_pipeline_format(aligned, base_dt, col1, col2):
 # Step 3 entry point
 # ---------------------------------------------------------------------------
 def run_step3(config, paths, preprocess_settings):
-    """Read raw CAMS/obs NetCDF and write per-forecast-day parquet files.
-
-    Returns dict: {'output_path', 'save_format', 'fc1_name', 'fc2_name'}.
-    """
+    """Read raw CAMS/obs NetCDF and write per-forecast-day parquet files."""
     variable = config["variable"]
 
     fc1_name = paths["fc1_name"]
@@ -560,18 +558,13 @@ def run_step3(config, paths, preprocess_settings):
                       f"'{suffix}' expected for network '{res['network']}' — "
                       f"check it is the {res['network']} site extraction")
 
-    ep = config["extract_points"]
-    output_path = Path(ep["output_path"])
-    output_path.mkdir(parents=True, exist_ok=True)
-    tmp_dir = output_path / "_tmp"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    save_format = ep.get("save_format", "pandas")
+    if str(run_hour1).zfill(2) != str(run_hour2).zfill(2):
+        raise ValueError(f"cams_extract: the models start at different hours ({run_hour1} and {run_hour2} UTC), "
+                         f"their steps are not valid at the same time")
 
-    step_hours, _ = compute_steps(config)
-    step_hours = sorted(set(step_hours))
-    forecast_days = sorted({int(np.ceil(h / 24.0)) for h in step_hours})
-    filename_base = f"{variable}_{fc1_name}_vs_{fc2_name}"
-
+    step_hours = sorted({int(s) for s in compute_steps(config)[0]})
+    # days of observations needed after the start of the forecast
+    n_days = int((int(run_hour1) + max(step_hours) + STEP_TOL_H) // 24) + 1
     dates = pd.date_range(config["start_date"], config["end_date"], freq="24h")
 
     print("\n" + "=" * 80)
@@ -586,89 +579,36 @@ def run_step3(config, paths, preprocess_settings):
     print(f"  Model files     : <dir>/{{expid}}_YYYYMMDD_{run_hour1}.nc")
     for i, p in enumerate(obs_file_candidates(res, obs_dir, dates[0].to_pydatetime())):
         print(f"  {'Obs files' if i == 0 else '   (or)':<16}: {p}")
-    print(f"  Steps (h)       : {step_hours}  →  forecast days {forecast_days}")
+    print(f"  Steps (h)       : {step_hours}")
     print(f"  Dates           : {dates[0]:%Y%m%d}..{dates[-1]:%Y%m%d} ({len(dates)} days)")
-    print(f"  Output          : {output_path}")
+    print(f"  Output          : {config['extract_points']['output_path']}")
 
     obs_cache = {}
-    obs_days_found = 0
-    dates_attempted = 0
-    for date_idx, date in enumerate(dates):
+
+    def extract(date):
+        """{forecast day: DataFrame} of one forecast date; no rows without observations."""
         date_str = date.strftime("%Y%m%d")
-
-        if list(tmp_dir.glob(f"{date_str}_day*.parquet")):
-            print(f"    [{date_str}] ({date_idx + 1}/{len(dates)}) ✓ already extracted — skipping")
-            continue
-
-        print(f"    [{date_str}] ({date_idx + 1}/{len(dates)}) extracting...", flush=True)
-        dates_attempted += 1
-        try:
-            model1 = read_model_file(res, fc1_dir, expid1, date_str, run_hour1)
-            model2 = read_model_file(res, fc2_dir, expid2, date_str, run_hour2)
-            obs = _read_obs_window(res, obs_dir, date_str, n_days=6, cache=obs_cache)
-            if obs is None:
-                print(f"      [WARN] no obs window for {date_str} — skipping")
-                continue
-            obs_days_found += 1
-            aligned, col1, col2 = _align(obs, model1, model2, res)
-            if aligned.empty:
-                print(f"      [WARN] no matched rows for {date_str} — skipping")
-                continue
-            pipe = _to_pipeline_format(aligned, model1["base_dt"], col1, col2)
-            pipe = pipe[pipe["step"].isin(step_hours)]
-        except FileNotFoundError as e:
-            print(f"      [WARN] missing model file for {date_str}: {e} — skipping")
-            continue
-        except KeyError:
-            # A missing variable is a config/data mismatch that every date will
-            # hit — fail now rather than warn 365 times and write nothing.
-            raise
-        except Exception as e:
-            print(f"      [WARN] extraction failed for {date_str}: {e}")
-            continue
-
-        for day, grp in pipe.groupby("forecast_day"):
-            grp.to_parquet(tmp_dir / f"{date_str}_day{int(day)}.parquet",
-                            compression="snappy", index=False)
-
-        # evict obs days no longer needed by any future base date — the next base
-        # date's window starts obs_pad_days before it, so keep that much history
-        nxt_key = (date + timedelta(days=1 - res["obs_pad_days"])).strftime("%Y%m%d")
-        for key in [k for k in obs_cache if k < nxt_key]:
+        # obs days before the window of this date are not needed again
+        first_key = (date - timedelta(days=res["obs_pad_days"])).strftime("%Y%m%d")
+        for key in [k for k in obs_cache if k < first_key]:
             del obs_cache[key]
+        model1 = read_model_file(res, fc1_dir, expid1, date_str, run_hour1)
+        model2 = read_model_file(res, fc2_dir, expid2, date_str, run_hour2)
+        obs = _read_obs_window(res, obs_dir, date_str, n_days=n_days, cache=obs_cache)
+        if obs is None:
+            return {}
+        aligned, col1, col2 = _align(obs, model1, model2, res)
+        pipe = _to_pipeline_format(aligned, model1["base_dt"], col1, col2)
+        pipe = pipe[pipe["step"].isin(step_hours)]
+        return {int(day): group for day, group in pipe.groupby("forecast_day")}
 
-    if dates_attempted and not obs_days_found:
-        # Every date found zero obs files. Almost always a wrong obs_path or a
-        # network whose layout does not match — say so instead of writing nothing.
+    try:
+        extract_dates(config, f"{variable}_{fc1_name}_vs_{fc2_name}", extract, dates=dates)
+    except RuntimeError as e:
         example = obs_file_candidates(res, obs_dir, dates[0].to_pydatetime())
-        raise FileNotFoundError(
-            f"cams_extract: no {res['network']} observation files found for any of "
-            f"the {dates_attempted} date(s) tried. Looked for e.g.\n    "
-            + "\n    ".join(str(p) for p in example)
-            + f"\nCheck read_data.cams_netcdf.obs_path and network ('{res['network']}').")
-
-    print("\n  Merging per-date files into final forecast-day parquet files...")
-    saved_files = []
-    for day in forecast_days:
-        parts = sorted(tmp_dir.glob(f"*_day{day}.parquet"))
-        if not parts:
-            continue
-        df = pd.concat([pd.read_parquet(p) for p in parts], ignore_index=True)
-        final_file = output_path / f"{filename_base}_day{day}.parquet"
-        df.to_parquet(final_file, compression="snappy", index=False)
-        saved_files.append(final_file)
-        print(f"    → {final_file.name}: {len(df):,} rows")
-
-    if saved_files:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-    else:
-        print("    [WARN] No data extracted — keeping _tmp for inspection")
-
-    print(f"\n  ✓ Extraction complete: {len(saved_files)} forecast-day file(s) written")
-
-    return {
-        "output_path": output_path,
-        "save_format": save_format,
-        "fc1_name": fc1_name,
-        "fc2_name": fc2_name,
-    }
+        if any(p.exists() for p in example):
+            raise
+        raise RuntimeError(f"{e}\n  Observation files are expected as e.g. "
+                           + " or ".join(str(p) for p in example)
+                           + f" (read_data.cams_netcdf.obs_path, network {res['network']})") from e
+    print("\n✓ Step 3 complete")

@@ -5,14 +5,13 @@
 #SBATCH --time=12:00:00
 #SBATCH --mem=64G
 #SBATCH --cpus-per-task=4
-#SBATCH --chdir=/path/to/scorecards4extremes
 
 # ==============================================================================
 # Extract tp24 observations from STVL (1990-2025)
 # ==============================================================================
 # Usage:
-#   sbatch submit_extraction.sh              # Full extraction
-#   sbatch submit_extraction.sh --test       # Test with one month
+#   sbatch scripts/submit_extraction.sh              # Full extraction
+#   sbatch scripts/submit_extraction.sh --test       # Test with one month
 # ==============================================================================
 
 echo "=========================================="

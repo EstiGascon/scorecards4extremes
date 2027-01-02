@@ -26,6 +26,8 @@ _REPO = _DIAG.parent                               # repository root
 for _p in (_REPO, _REPO / "src", _DIAG, _HERE):
     sys.path.insert(0, str(_p))
 import _style
+from daily_aggregation import daily_values
+from filter import select_rows
 
 # ============================================================================
 
@@ -48,13 +50,6 @@ OROGRAPHY_RANGES = {
     "flat": (0, 40), "low": (0, 40),
     "hilly": (40, 120), "mid": (40, 120),
     "complex": (120, 3000), "high": (120, 3000),
-}
-
-# Predefined geographic areas [North, West, South, East] — MUST mirror filter.py
-AREAS = {
-    "europe":          [68, -15, 27, 50],
-    "nh_extratropics": [90, -180, 20, 180],
-    "tropics":         [20, -180, -20, 180],
 }
 
 # Shared colourblind-safe palette (see diagnostics/_style.py)
@@ -97,48 +92,9 @@ def load_day(config, day):
 
 
 def filter_data(df, config, season=None, orog=None):
-    """Apply date/season/orog/QC filters."""
-    area_name = config.get("filter", {}).get("area")
-    if area_name:
-        if area_name in AREAS:
-            lat_north, lon_west, lat_south, lon_east = AREAS[area_name]
-            before = len(df)
-            df = df[(df["lat"] >= lat_south) & (df["lat"] <= lat_north) &
-                    (df["lon"] >= lon_west) & (df["lon"] <= lon_east)]
-            print(f"  Area filter ({area_name}): {len(df):,} rows (removed {before - len(df):,})")
-        else:
-            print(f"  Warning: Unknown area '{area_name}', skipping area filter")
-
-    sd = config.get("start_date", "")
-    ed = config.get("end_date", "")
-    if sd and ed:
-        from datetime import datetime
-        sd_str = datetime.strptime(sd, "%Y-%m-%d").strftime("%Y%m%d")
-        ed_str = datetime.strptime(ed, "%Y-%m-%d").strftime("%Y%m%d")
-        df = df[(df["date"].astype(str) >= sd_str) &
-                (df["date"].astype(str) <= ed_str)]
-
-    if season:
-        months = SEASON_MONTHS[season.upper()]
-        df = df[df["date"].astype(str).str[4:6].astype(int).isin(months)]
-
-    if orog and "sdfor" in df.columns:
-        lo, hi = OROGRAPHY_RANGES[orog.lower()]
-        df = df[(df["sdfor"] >= lo) & (df["sdfor"] < hi)]
-
-    # QC
+    """The daily values verified by the scorecard."""
+    df, _ = daily_values(select_rows(df, config, season, orog), config)
     df = df.dropna(subset=["obs_value", "fc1_value", "fc2_value"])
-    var = config.get("variable", "")
-    fcfg = config.get("filter", {})
-    if var == "2t":
-        lo = fcfg.get("min_valid_temperature", -60.0)
-        hi = fcfg.get("max_valid_temperature", 60.0)
-        df = df[(df["obs_value"] >= lo) & (df["obs_value"] <= hi)]
-    if var == "tp24":
-        mx = fcfg.get("max_valid_precipitation")
-        if mx is not None:
-            df = df[df["obs_value"] <= mx]
-
     print(f"  After filtering: {len(df):,} rows")
     return df
 

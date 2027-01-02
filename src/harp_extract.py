@@ -50,6 +50,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from extraction_cache import replace_file
 from utils import compute_steps, physical_variable
 
 G = 9.80665
@@ -562,7 +563,7 @@ def run_step3(config, paths, preprocess_settings):
     for d in sorted(day.unique()):
         f = out_dir / f"{base}_day{d}.parquet"
         part = df.loc[day == d, cols].sort_values(["date", "step", "station_id"]).reset_index(drop=True)
-        part.to_parquet(f, compression="snappy", index=False)
+        replace_file(f, lambda tmp: part.to_parquet(tmp, compression="snappy", index=False))
         print(f"  → {f.name}: {len(part):,} pairs, {part['station_id'].nunique()} stations")
     print("\n✓ Step 3 complete")
     return {"output_path": out_dir, "save_format": "pandas", "fc1_name": names[0], "fc2_name": names[1]}

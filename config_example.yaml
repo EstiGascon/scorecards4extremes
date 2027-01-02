@@ -1,21 +1,23 @@
 # ============================================================================
 # Scorecards4Extremes — Example / starter configuration
 # ============================================================================
-# Copy this file, rename it, and edit the five fields marked with  ← CHANGE
-# Everything else is ready to run as-is.
+# Copy this file, rename it, and edit the fields marked with  ← CHANGE
+#
+# Model 1 is the REFERENCE and model 2 the EVALUATED system: the scorecards show the
+# difference of model 2 with respect to model 1 (blue = model 2 better).
 #
 # This example verifies 24 h precipitation (tp24) using a dataset-derived
 # threshold — no external climatology files required.
 # See docs/USER_GUIDE.md for all available options.
 # ============================================================================
 
-variable: "tp24"          # tp24 | 2t | 10ff  (CAMS species also supported: aod500, pm2p5,
+variable: "tp24"          # tp24 | 2t | mx2t | mn2t | 10ff | mx10ff  (CAMS species also supported: aod500, pm2p5,
                            #  pm10, go3, no2, so2, co, no — see docs/USER_GUIDE.md §5)
 start_date: "2024-01-01"  # ← CHANGE: inclusive, YYYY-MM-DD
 end_date:   "2024-03-31"  # ← CHANGE: keep short for a first test run
 mode: "deterministic"
 forecast_days: [1, 2, 3, 4, 5]   # forecast lead-time days to include
-lead_time_frequency: 24            # 24 h daily steps for tp24
+lead_time_frequency: 24            # hours: 24 for tp24; 6 for mx2t, mn2t, mx10ff and daily means of 2t, 10ff
 skip_extraction_if_exists: true    # skip Step 3 on re-runs if parquet files exist
 skip_scoring_if_exists:    false
 
@@ -24,9 +26,9 @@ skip_scoring_if_exists:    false
 # ============================================================================
 read_data:
   forecast_model1:
-    name: "model_A"                # ← CHANGE: short label (used in plots)
+    name: "model_A"                # ← CHANGE: short label of the REFERENCE (file names, plots)
     source: "local_grib"           # local_grib | mars | quaver   (mars/quaver: ECMWF only)
-    unit_conversion_factor: 1000.0 # m → mm for tp24
+    unit_conversion_factor: 1000.0 # m → mm for tp24; 1.0 if the file is in mm (kg m-2)
     local_grib:
       path: "/data/forecasts/model_A"  # ← CHANGE: path to GRIB files
     # --- source: "mars" (ECMWF only) — retrieve forecast GRIB directly ------------
@@ -46,7 +48,7 @@ read_data:
     #   base_path: "/ec/vol/destine/continuous_evaluation/2mtemp/forecast/raw"
 
   forecast_model2:
-    name: "model_B"                # ← CHANGE: short label
+    name: "model_B"                # ← CHANGE: short label of the EVALUATED system
     source: "local_grib"
     unit_conversion_factor: 1000.0
     local_grib:
@@ -54,12 +56,12 @@ read_data:
 
   observation_source: "local_gpt"  # local_gpt | stvl | quaver   (stvl/quaver: ECMWF only)
   local_gpt:
-    path: "/data/observations"         # ← CHANGE: path to .gpt obs files
-                                       # See docs/USER_GUIDE.md §13 for format
+    path: "/data/observations"         # ← CHANGE: folder of the Geopoints files
+                                       # (format and names: docs/USER_GUIDE.md §14)
   # --- observation_source: "stvl" (ECMWF only) — retrieve obs directly from STVL ---
   # Set observation_source: stvl and provide the block below. The tool retrieves obs
   # for every forecast valid time and writes {variable}_obs_YYYYMMDDHH.geo into
-  # base_path (never under $HOME). parameter is derived from `variable`.
+  # base_path (not under $HOME). parameter is derived from `variable`.
   # stvl:
   #   sources: ["synop"]
   #   base_path: "/ec/vol/destine/continuous_evaluation/2mtemp/obs/raw"
@@ -68,29 +70,28 @@ read_data:
 # STEP 2: PRE-PROCESS
 # ============================================================================
 preprocess:
-  wind_speed_from_components: false  # true for 10ff
-  lapse_rate_correction: false       # true for 2t
-  precipitation_accumulation_hours: 24  # 24 for tp24; null otherwise
+  lapse_rate_correction: false       # true for 2t, mx2t, mn2t (needs auxiliary_fields.modelN.orog_path)
+  precipitation_accumulation_hours: 24  # tp24 is always a 24 h total
 
 # ============================================================================
 # STEP 3: EXTRACT POINT DATA
 # ============================================================================
 extract_points:
-  output_path: "./extracted_points/my_run"  # where to cache parquet files
+  output_path: "./extracted_points/my_run"  # ← CHANGE: a folder with enough space; one per experiment
   save_format: "pandas"
-  area: "europe"   # geographic filter applied during extraction
+  area: "europe"   # name (docs/USER_GUIDE.md §9), box [North, West, South, East], or null for all
+  # allow_missing_dates: ["2024-02-10"]   # dates without forecast that are accepted (true = any date)
 
 # ============================================================================
-# AUXILIARY FIELDS (required for lapse-rate correction and terrain filter)
+# AUXILIARY FIELDS (GRIB files of static fields)
 # ============================================================================
+# sdfor: needed by filter.orography_type      lsm: needed by filter.remove_coastal_stations
+# orog_path of each model: needed by preprocess.lapse_rate_correction (temperature only)
 auxiliary_fields:
-  model1:
-    lsm_path:  "/data/aux/lsm_model_A.grib"   # land-sea mask GRIB
-    orog_path: "/data/aux/orog_model_A.grib"   # model orography GRIB
-  model2:
-    lsm_path:  "/data/aux/lsm_model_B.grib"
-    orog_path: "/data/aux/orog_model_B.grib"
-  sdfor_path:  "/data/aux/sdfor.grib"          # sub-grid std dev of orography
+  sdfor_path: "/data/aux/sdfor.grib"           # ← CHANGE: sub-grid standard deviation of orography
+  lsm_path:   "/data/aux/lsm.grib"             # ← CHANGE: land-sea mask
+  # model1: {orog_path: "/data/aux/orog_model_A.grib"}
+  # model2: {orog_path: "/data/aux/orog_model_B.grib"}
 
 # ============================================================================
 # STEP 4: FILTER DATA
@@ -105,19 +106,19 @@ filter:
     complex: [120, 3000]
   remove_coastal_stations: true
   coastal_lsm_threshold: 0.9
-  max_valid_precipitation: 800.0  # QC ceiling for tp24 (mm)
-  min_valid_temperature: -60.0    # QC range for 2t (°C) — ignored for tp24
-  max_valid_temperature:  60.0
+  max_valid_precipitation: 800.0  # quality control of tp24 (mm)
+  # min_valid_temperature: -60.0  # quality control of 2t, mx2t, mn2t (°C)
+  # max_valid_temperature: 60.0
+  # max_valid_wind_speed: 70.0    # quality control of 10ff, mx10ff (m/s)
 
 # ============================================================================
 # STEP 5: THRESHOLD
 # ============================================================================
-# dataset_climatology: uses the Nth percentile of the observations already
-# in your dataset. No external files needed — ideal for first runs.
+# dataset_climatology: percentile of the observations that are verified, one value per
+# forecast day. No external files are needed.
 #
-# For production runs, local_obs_climatology gives more stable per-station
-# thresholds but requires pre-built climatology files (ECMWF users: see §11
-# of the User Guide; external users: stick with dataset_climatology).
+# local_obs_climatology gives a threshold per station and month, but needs climatology files
+# (see §7 and §12 of the User Guide).
 threshold:
   method: "dataset_climatology"
   event_type: "above"           # above = heavy precip; below = cold extremes
@@ -147,7 +148,7 @@ scores:
 # ============================================================================
 bootstrap:
   enabled: true
-  n_samples: 200          # 200 is fast; use 1000 for publication-quality runs
+  n_samples: 200          # 200 for tests; 1000 for results to be published
   confidence_level: 0.95
 
 # ============================================================================
@@ -156,7 +157,6 @@ bootstrap:
 save:
   output_directory: "./results/my_run"
   save_scores_csv: true
-  save_forecast_obs_pairs: false
 
 # ============================================================================
 # STEP 9: PLOT
@@ -164,10 +164,7 @@ save:
 plot:
   enabled: true                # master switch for Step 9 (false = skip all plotting)
   heatmap_style: "smooth"      # "smooth" = interpolated heatmaps + a 4-score panel figure;
-                               # "normal" = discrete blocky heatmaps (one per score)
-  create_summary: true         # also draw the multi-panel summary figure
-                               # (single-condition runs only; auto-skipped when re-plotting
-                               #  from saved CSVs because raw pairs aren't reloaded)
+                               # "normal" = colour classes (one figure per score)
   dpi: 150                     # output resolution in dots-per-inch
   format: "png"                # output file type: png | pdf | svg
   # forecast_days: [1, 3, 5]   # optional: restrict heatmaps to these lead days (default: all scored days)

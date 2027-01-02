@@ -41,7 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 import plot  # noqa: E402
 
-# Skill-score palette from plot.create_smooth_multicolumn_heatmap (red = worse, blue = better).
+# Skill-score palette from src/plot.py (red = worse, blue = better).
 _PALETTE = [
     "#aa0000", "#b2210e", "#b9341c", "#c14329", "#c85235", "#cf6043",
     "#d56d4f", "#db7a5d", "#e1876a", "#e69478", "#eba086", "#f0ad94",
@@ -65,33 +65,32 @@ def _csv_path(cfg, orog):
 
 
 def _pct_diff(score, fc1, fc2):
-    """Same formulas as plot.create_smooth_multicolumn_heatmap."""
-    if score in plot._SIGNED_SCORES:
-        return float(plot._signed_pct(score, [fc1], [fc2])[0])
-    if score in plot._ERROR_SCORES or score in plot._BOUNDED_ERROR_SCORES or score in plot._HIGHER_IS_BETTER_SCORES:
-        return (fc2 - fc1) / fc1 * 100 if fc1 else np.nan
-    return (fc2 - fc1) / (1 - fc1) * 100 if fc1 != 1 else np.nan
+    return float(plot.percentage_difference(score, fc1, fc2))
 
 
 def _better_sign(score):
     """+1 if a positive % means model 2 is better, -1 if a negative % does."""
-    if score in plot._ERROR_SCORES or score in plot._BOUNDED_ERROR_SCORES:
-        return -1
-    return 1
+    return -1 if plot.lower_is_better(score) else 1
 
 
 def _plot_single_score_grid(spec, score, columns, pct, sig, nexc, limit, day, out_dir):
     """Publication-style grid for one score: rows = variables, columns = orography.
     Cells show only the % change of model 2 vs model 1; significant values are bold.
+    With spec["show_counts"], each cell also gives its number of observed events
+    (nexc, one per entry of `columns`).
     Colour: blue = model 2 better (lower error / higher skill)."""
     labels = list(dict.fromkeys(c["label"] for c in columns))
     orogs = list(dict.fromkeys(c["orog"] for c in columns))
     n_r, n_c = len(labels), len(orogs)
     P = np.full((n_r, n_c), np.nan)
     S = np.zeros((n_r, n_c), bool)
+    N = np.full((n_r, n_c), np.nan)
+    show_n = bool(spec.get("show_counts")) and nexc is not None
     for k, c in enumerate(columns):
         i, j = labels.index(c["label"]), orogs.index(c["orog"])
         P[i, j], S[i, j] = pct[k], sig[k]
+        if show_n:
+            N[i, j] = nexc[k]
 
     error_score = _better_sign(score) < 0
     cmap = CMAP.reversed() if error_score else CMAP   # scorecard palette; blue = better
@@ -112,8 +111,12 @@ def _plot_single_score_grid(spec, score, columns, pct, sig, nexc, limit, day, ou
                 ax.text(j, i, "–", ha="center", va="center", fontsize=16, color="0.5")
                 continue
             dark = abs(np.clip(v, -limit, limit)) > 0.55 * limit
-            ax.text(j, i, f"{v:+.1f}".replace("-", "\u2212"), ha="center", va="center", fontsize=17,
-                    fontweight="bold", color="white" if dark else "black")
+            has_n = show_n and not np.isnan(N[i, j])
+            ax.text(j, i - (0.1 if has_n else 0), f"{v:+.1f}".replace("-", "\u2212"), ha="center",
+                    va="center", fontsize=17, fontweight="bold", color="white" if dark else "black")
+            if has_n:
+                ax.text(j, i + 0.26, f"n = {int(N[i, j]):,}", ha="center", va="center", fontsize=11,
+                        color="white" if dark else "0.15")
     ax.set_xticks(np.arange(n_c)); ax.set_xticklabels([o.capitalize() for o in orogs], fontsize=15)
     ax.set_yticks(np.arange(n_r)); ax.set_yticklabels(labels, fontsize=15)
     ax.xaxis.tick_top()

@@ -5,7 +5,6 @@
 #SBATCH --time=04:00:00
 #SBATCH --mem=64G
 #SBATCH --cpus-per-task=4
-#SBATCH --chdir=
 
 echo "=========================================="
 echo "tp24 Climatology Build"

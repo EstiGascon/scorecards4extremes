@@ -15,6 +15,7 @@ import pandas as pd
 # Allow importing the core pipeline modules from src/
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 import threshold as _thr_module
+from daily_aggregation import daily_values
 
 
 # ─── Constants ────────────────────────────────────────────────────────────────
@@ -49,72 +50,16 @@ def resolve_domain(config: dict, areas: dict) -> tuple:
 # ─── Threshold loading ────────────────────────────────────────────────────────
 
 def load_per_station_thresholds(config: dict, df: pd.DataFrame) -> np.ndarray:
-    """Return a float32 array of per-station thresholds aligned with df rows.
-
-    Uses the threshold method defined in the config.  Falls back to a global
-    pooled percentile if the per-station computation fails.
-
-    Returns
-    -------
-    np.ndarray of shape (len(df),)
-    """
-    cfg_copy = copy.deepcopy(config)
-    try:
-        thr, _ = _thr_module.run_step5(cfg_copy, df)
-        if isinstance(thr, (int, float, np.floating)):
-            return np.full(len(df), float(thr), dtype=np.float32)
-        thr_arr = np.asarray(thr, dtype=np.float32)
-        if len(thr_arr) == len(df):
-            return thr_arr
-        # Scalar result broadcast
-        return np.full(len(df), float(np.nanmean(thr_arr)), dtype=np.float32)
-    except Exception as exc:
-        pct = (config.get("threshold", {})
-               .get("local_obs_climatology", {})
-               .get("percentile", 99))
-        event_type = config.get("threshold", {}).get("event_type", "above")
-        fallback = float(np.nanpercentile(df["obs_value"].values, pct))
-        print(f"  ⚠  Threshold fallback (pooled p{pct}={fallback:.3f}): {exc}")
-        return np.full(len(df), fallback, dtype=np.float32)
+    """Threshold of every row of df (float32), with the threshold method of the config."""
+    thr, _ = _thr_module.run_step5(copy.deepcopy(config), df)
+    return np.broadcast_to(np.asarray(thr, dtype=np.float32), len(df)).copy()
 
 
-# ─── Daily aggregation (mirror of scorecard src/run.py::_aggregate_to_daily_mean) ─
+# ─── Daily aggregation ────────────────────────────────────────────────────────
 
 def aggregate_subdaily_to_daily(df: pd.DataFrame, config: dict) -> pd.DataFrame:
-    """Collapse sub-daily steps to one row per (lat, lon, date, forecast_day).
-
-    Matches how the scorecard scores mx2t/mn2t: the value columns are reduced with
-    'max' for mx2t, 'min' for mn2t and 'mean' otherwise, so classification uses the
-    daily statistic rather than each 6-hourly step. No-op when there is no 'step'
-    column or only one step per station.
-    """
-    if df.empty or "step" not in df.columns:
-        return df
-    from utils import daily_aggregation_method
-    method = daily_aggregation_method(config.get("variable"))
-
-    df = df.copy()
-    df["forecast_day"] = ((df["step"] - 1) // 24).astype(int) + 1
-    group_cols = ["lat", "lon", "date", "forecast_day"]
-
-    val_cols = [c for c in ["obs_value", "fc1_value", "fc2_value",
-                            "fc1_value_uncorrected", "fc2_value_uncorrected"]
-                if c in df.columns]
-    val_cols += [c for c in df.columns
-                 if c.startswith("fc1_member_") or c.startswith("fc2_member_")]
-    meta_cols = [c for c in df.columns
-                 if c not in val_cols and c not in group_cols and c != "step"]
-
-    agg = {c: (c, method) for c in val_cols}
-    agg["step"] = ("step", "mean")
-    for c in meta_cols:
-        agg[c] = (c, "first")
-
-    out = df.groupby(group_cols, sort=False).agg(**agg).reset_index()
-    # Canonical midpoint step so the threshold's valid-month matches the scorecard.
-    freq = int(config.get("lead_time_frequency", 6) or 6)
-    out["step"] = (out["forecast_day"] * 24 - (24 - freq) // 2).astype(int)
-    return out.reset_index(drop=True)
+    """One row per station, date and forecast day, with the daily values that the scorecards verify."""
+    return daily_values(df, config)[0]
 
 
 def get_event_type(config: dict) -> str:

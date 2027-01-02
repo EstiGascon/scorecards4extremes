@@ -4,16 +4,16 @@ STEP 5: CALCULATE THRESHOLD FOR EXTREMES
 Methods:
   1. fixed              : User-specified value (e.g., -5°C)
   2. dataset_climatology: Percentile from the extracted observation data
-  3. station_climatology: Per-station percentile from STVL observation climatology (quaver backend)
-  4. area_mean_climatology: Area-mean of station clim percentile (quaver backend)
-  5. model_percentile   : Percentile of one model's forecast distribution per station
-  6. local_obs_climatology: Per-station per-month percentile from locally computed obs climatology files
+  3. model_percentile   : Percentile of one model's forecast distribution per station
+  4. local_obs_climatology: Per-station per-month percentile from locally computed obs climatology files
                             (GEO NCOLS files produced by obs_clim_local/obsclim.py)
 """
 
 import os
 import numpy as np
 import pandas as pd
+
+from utils import forecast_day_of_step, station_key
 
 
 def run_step5(config, data):
@@ -40,79 +40,48 @@ def run_step5(config, data):
     print(f"\nMethod: {method}")
     print(f"Event type: {event_type}")
     
-    if method == 'station_climatology':
-        backend = config.get('backend', 'local')
-        if backend == 'quaver':
-            import quaver_backend
-            threshold, event_type = quaver_backend.compute_threshold_quaver(config, data)
-        else:
-            print("\n  [Station climatology not yet implemented for local backend]")
-            print("  Falling back to dataset climatology...")
-            percentile = cfg['station_climatology']['percentile']
-            threshold = np.percentile(data['obs_value'], percentile)
-            print(f"  {percentile}th percentile: {threshold:.2f}")
-    
-    elif method == 'fixed':
+    if method in ('station_climatology', 'area_mean_climatology'):
+        raise ValueError(
+            f"threshold.method '{method}' is no longer supported: it used one reference date for the "
+            f"whole period and could change to a pooled percentile without an error. Use "
+            f"'local_obs_climatology' (percentile per station and month) or 'dataset_climatology'.")
+
+    if method == 'fixed':
         threshold = cfg['fixed']['value']
         print(f"  Fixed threshold: {threshold:.2f}")
         if event_type == 'above':
-            n_events = np.sum(data['obs_value'] > threshold)
+            n_events = np.sum(data['obs_value'] >= threshold)
         else:
-            n_events = np.sum(data['obs_value'] < threshold)
-        pct_events = 100 * n_events / len(data)
+            n_events = np.sum(data['obs_value'] <= threshold)
+        pct_events = 100 * n_events / max(len(data), 1)
         print(f"  Events in dataset: {n_events} ({pct_events:.1f}%)")
     
     elif method == 'dataset_climatology':
+        # Percentile of the observations being verified (after the filters), one value per
+        # forecast day, pooled over stations and dates.
         percentile = cfg['dataset_climatology']['percentile']
-        use_filtered = cfg['dataset_climatology']['use_filtered_data']
-
-        if use_filtered:
-            print(f"  Using filtered data for climatology")
-
-        if 'forecast_day' in data.columns:
-            # Per-forecast-day threshold: pool obs for each forecast day separately
-            # so each heatmap box (condition) gets its own climatological threshold.
-            print(f"  Computing per-forecast-day p{percentile} from dataset observations")
-            threshold = data.groupby('forecast_day')['obs_value'].transform(
-                lambda x: np.nanpercentile(x, percentile)
-            )
-            for day, grp in data.groupby('forecast_day'):
-                thr_day = float(np.nanpercentile(grp['obs_value'], percentile))
-                if event_type == 'above':
-                    n_ev = int(np.sum(grp['obs_value'] > thr_day))
-                else:
-                    n_ev = int(np.sum(grp['obs_value'] < thr_day))
-                pct_ev = 100 * n_ev / len(grp)
-                print(f"    Day {int(day)}: p{percentile} = {thr_day:.2f}, events = {n_ev} ({pct_ev:.1f}%)")
-        else:
-            # Fallback: single global threshold (no forecast_day column)
-            threshold = np.percentile(data['obs_value'], percentile)
-            print(f"  {percentile}th percentile threshold (global): {threshold:.2f}")
-            if event_type == 'above':
-                n_events = np.sum(data['obs_value'] > threshold)
-            else:
-                n_events = np.sum(data['obs_value'] < threshold)
-            pct_events = 100 * n_events / len(data)
-            print(f"  Events in dataset: {n_events} ({pct_events:.1f}%)")
-
-    elif method == 'area_mean_climatology':
-        import quaver_backend
-        threshold, event_type = quaver_backend.compute_threshold_quaver(config, data)
+        day = (data['forecast_day'] if 'forecast_day' in data.columns
+               else forecast_day_of_step(data['step']))
+        threshold = data['obs_value'].groupby(day).transform(lambda x: np.nanpercentile(x, percentile))
+        threshold = threshold.astype(np.float32).astype(np.float64)   # precision of the data, see below
+        obs32 = data['obs_value'].astype(np.float32)
+        events = obs32 >= threshold if event_type == 'above' else obs32 <= threshold
+        for d in sorted(day.unique()):
+            rows = day == d
+            print(f"    Day {int(d)}: p{percentile} = {threshold[rows].iloc[0]:.2f}, "
+                  f"events = {int(events[rows].sum())} ({100 * events[rows].mean():.1f}%)")
 
     elif method == 'model_percentile':
         cfg_mp = cfg['model_percentile']
         percentile = cfg_mp['percentile']
         model = cfg_mp.get('model', 'fc1')
-        col = f'{model}_value' if f'{model}_value' in data.columns else 'fc1_value'
+        col = f'{model}_value'
+        if col not in data.columns:
+            raise ValueError(f"threshold.model_percentile.model must be 'fc1' or 'fc2' in deterministic mode, got '{model}'")
         print(f"\n  Model percentile: p{percentile} of {model} at each station")
 
-        if 'station_id' in data.columns:
-            threshold = data.groupby('station_id')[col].transform(
-                lambda x: np.nanpercentile(x, percentile)
-            )
-        else:
-            threshold = np.nanpercentile(data[col], percentile)
-            print(f"  (no station_id column — using global percentile)")
+        threshold = data.groupby(station_key(data))[col].transform(
+            lambda x: np.nanpercentile(x, percentile))
 
         mean_thr = float(np.nanmean(threshold))
         print(f"  Mean threshold across stations: {mean_thr:.2f}")
@@ -206,26 +175,26 @@ def _load_clim_file_for_month(clim_dir, param, window_days, month, n_years, firs
     if not os.path.exists(fpath):
         raise FileNotFoundError(
             f"Local obs climatology file not found: {fpath}\n"
-            f"  Expected pattern: clim_{param}_<window>_<MM>_<N>years_<Y1>_<Y2>_<pct>"
+            f"  Expected pattern: clim_{param}_<window>_<MM>_<N>years_<Y1>_<Y2>_<pct>\n"
+            f"  To verify without the months that have no climatology, set allow_missing_months: true"
         )
     return _parse_geo_ncols(fpath)
 
 
-def _valid_months(data):
-    """Calendar month of the VALID time (init date + step) for every row.
+def _allow_missing_months(cfg):
+    """True when rows of months without a climatology file may be left out of the verification."""
+    return bool(cfg.get('allow_missing_months', False))
 
-    Using the init-date month is wrong at long lead times where the valid date
-    crosses a month boundary (e.g. init Nov-28 + 120h = valid Dec-3 → need Dec clim).
-    Falls back to the init-date month when there is no 'step' column.
+
+def _valid_months(data):
+    """Calendar month to which the value of every row belongs, from init date + step.
+
+    A value valid at 00 UTC closes the previous day (the 24 h total of the 31st ends at 00 UTC on
+    the 1st), so it belongs to the month of the previous day, as in obs_clim_local/obsclim.py.
     """
-    date_col = data['date']
-    if pd.api.types.is_datetime64_any_dtype(date_col):
-        init_dates = date_col
-    else:
-        init_dates = pd.to_datetime(date_col.astype(str).str[:8], format='%Y%m%d')
-    if 'step' in data.columns:
-        return (init_dates + pd.to_timedelta(data['step'], unit='h')).dt.month
-    return init_dates.dt.month
+    init = pd.to_datetime(data['date'].astype(str).str[:8], format='%Y%m%d')
+    hours = data['step'] - 1 if 'step' in data.columns else 0
+    return (init + pd.to_timedelta(hours, unit='h')).dt.month
 
 
 _CLIM_QUANTILE_CACHE = {}
@@ -260,14 +229,14 @@ def local_clim_quantiles(config, data, levels=range(1, 100)):
             try:
                 df_clim, _ = _load_clim_file_for_month(args[0], args[1], args[2], int(month),
                                                        args[3], args[4], args[5], args[6])
-            except FileNotFoundError as e:
-                print(f"  WARNING: {e}")
+            except FileNotFoundError:
+                if not _allow_missing_months(cfg):
+                    raise
                 _CLIM_QUANTILE_CACHE[key] = None
                 continue
             if not set(cols).issubset(df_clim.columns):
-                print(f"  WARNING: percentile columns missing in climatology (month {int(month):02d})")
-                _CLIM_QUANTILE_CACHE[key] = None
-                continue
+                raise ValueError(f"Percentile columns {cols[0]}..{cols[-1]} are not all in the climatology "
+                                 f"file of month {int(month):02d} in {cfg['path']}")
             tree = cKDTree(np.column_stack([df_clim['latitude'].astype(float).values,
                                             df_clim['longitude'].astype(float).values]))
             _CLIM_QUANTILE_CACHE[key] = (df_clim[cols].to_numpy(dtype=np.float32), tree)
@@ -296,6 +265,8 @@ def _compute_local_obs_climatology_threshold(config, data):
       min_availability_pct : minimum data availability % used when generating files (e.g. 65)
       percentile      : which percentile to use as threshold (e.g. 99)
       max_match_dist  : max lat/lon distance (degrees) for station matching (default 0.1)
+      min_threshold   : rows whose percentile is lower are not verified (default: no minimum)
+      allow_missing_months : leave out rows of months without a climatology file instead of stopping
 
     Station matching is done by nearest lat/lon (within max_match_dist) because the
     parquet pipeline uses internal sequential station IDs (e.g. 'S168') while the
@@ -349,16 +320,17 @@ def _compute_local_obs_climatology_threshold(config, data):
                 clim_lons = df_clim['longitude'].astype(float).values
                 clim_tree = cKDTree(np.column_stack([clim_lats, clim_lons]))
                 clim_cache[month] = (df_clim, clim_tree)
-            except FileNotFoundError as e:
+            except FileNotFoundError:
+                if not _allow_missing_months(cfg):
+                    raise
                 missing_months.add(month)
-                print(f"  WARNING: {e}")
                 continue
 
         df_clim, clim_tree = clim_cache[month]
 
         if quant_col not in df_clim.columns:
-            print(f"  WARNING: column '{quant_col}' not in climatology file (month {month:02d})")
-            continue
+            raise ValueError(f"Percentile {percentile} (column '{quant_col}') is not in the climatology file "
+                             f"of month {month:02d} in {clim_dir}")
 
         # For each row in this month, find the threshold via nearest clim station.
         # NOTE: station_id in the parquet is a per-date row index, NOT a persistent
@@ -386,6 +358,15 @@ def _compute_local_obs_climatology_threshold(config, data):
     # event depended on rounding. After this rounding a tie compares exactly
     # (>= / <= count it as an event) in every scoring path (det_scores, ens_scores).
     threshold_vals = threshold_vals.astype(np.float32).astype(np.float64)
+
+    # Optional minimum. Without it, precipitation percentiles of 0 mm (dry stations and seasons) are
+    # used, and every dry day there is an event (docs/SCIENCE.md, section 2).
+    min_threshold = cfg.get('min_threshold')
+    if min_threshold is not None:
+        too_low = threshold_vals < min_threshold - 1e-6
+        threshold_vals[too_low] = np.nan
+        print(f"\n  Rows without a threshold because the percentile is below {min_threshold}: "
+              f"{int(too_low.sum()):,} ({100 * too_low.mean():.1f}%)")
     result = pd.Series(threshold_vals, index=data.index)
 
     n_total   = len(data)
@@ -397,9 +378,10 @@ def _compute_local_obs_climatology_threshold(config, data):
     print(f"  Matching:   lat/lon nearest-neighbour, max dist {max_dist}°")
     print(f"  Months in data: {[f'{m:02d}' for m in unique_months]}")
     if missing_months:
-        print(f"  WARNING: no clim files for months: {sorted(missing_months)}")
+        print(f"  WARNING: no climatology for months {sorted(missing_months)}: "
+              f"their rows are left out (allow_missing_months: true)")
     print(f"  Rows matched: {n_matched}/{n_total}  ({100*n_matched/n_total:.1f}%)")
-    n_unmatched_stns = result.isna().groupby(data['station_id']).all().sum()
+    n_unmatched_stns = result.isna().groupby(station_key(data)).all().sum()
     print(f"  Stations with no clim match: {n_unmatched_stns}")
 
     valid = threshold_vals[~np.isnan(threshold_vals)]
@@ -467,8 +449,7 @@ def compute_seeps_climatology(config, data):
     max_dist    = float(base.get('max_match_dist', 0.1))
     dry_thr     = float(base.get('dry_threshold', 0.2))
 
-    init = pd.to_datetime(data['date'].astype(str), format='%Y%m%d')
-    months = (init + pd.to_timedelta(data['step'], unit='h')).dt.month
+    months = _valid_months(data)
     p1_vals = np.full(len(data), np.nan)
     tlh_vals = np.full(len(data), np.nan)
     qcols = [f'q{k}' for k in range(101)]
@@ -477,8 +458,10 @@ def compute_seeps_climatology(config, data):
         try:
             df_clim, _ = _load_clim_file_for_month(clim_dir, param, window_days, month,
                                                    n_years, first_year, last_year, min_avail)
-        except FileNotFoundError as e:
-            print(f"  WARNING (SEEPS clim): {e}")
+        except FileNotFoundError:
+            if not _allow_missing_months(base):
+                raise
+            print(f"  WARNING: no SEEPS climatology for month {month:02d}: its rows are left out")
             continue
         p1_st, tlh_st = _seeps_params_from_quantiles(df_clim[qcols].values.astype(float), dry_thr)
         tree = cKDTree(np.column_stack([df_clim['latitude'].astype(float).values,

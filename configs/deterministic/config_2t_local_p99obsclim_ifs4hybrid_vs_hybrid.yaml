@@ -69,7 +69,7 @@ preprocess:
 # STEP 3: EXTRACT POINT DATA
 # ============================================================================
 extract_points:
-  output_path: "/perm/moeg/scorecards4extremes/extracted_points/2t_local_p99obsclim_ifs4hybrid_vs_hybrid"
+  output_path: "./extracted_points/2t_local_p99obsclim_ifs4hybrid_vs_hybrid"
   save_format: "pandas"
   area: "europe"
 

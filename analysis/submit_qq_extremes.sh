@@ -5,16 +5,15 @@
 #SBATCH --time=01:00:00
 #SBATCH --mem=32G
 #SBATCH --cpus-per-task=1
-#SBATCH --chdir=
 
 # ==============================================================================
 # Batch submission script for plot_qq_extremes.py on ECMWF
 # ==============================================================================
-# Write desired args (one line) to .qq_extremes_args, then: sbatch submit_qq_extremes.sh
+# Write desired args (one line) to .qq_extremes_args, then: sbatch analysis/submit_qq_extremes.sh
 #
 # Example:
 #   echo "--config config_2t_local_p1obsclim_aifs_ifs_single.yaml --day 7 --season DJF --orog flat" > .qq_extremes_args
-#   sbatch submit_qq_extremes.sh
+#   sbatch analysis/submit_qq_extremes.sh
 # ==============================================================================
 
 ARGS_FILE=".qq_extremes_args"

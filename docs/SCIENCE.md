@@ -1,6 +1,6 @@
 # Scorecards4Extremes — Scientific Methodology
 
-**Version:** May 2026
+**Version:** December 2026
 
 ---
 
@@ -26,11 +26,28 @@ Standard aggregate verification metrics (MAE, RMSE, CRPS, etc.) are dominated by
 
 **Scorecards4Extremes** addresses this by using **threshold-weighted** (TW) score families, introduced by Taggart (2022), alongside classical categorical scores (ETS, PSS). All metrics are computed separately for each season × terrain type stratification, providing granular insight into model behaviour.
 
-The headline output is a **two-model comparison scorecard**: for every (lead time, season, orography class) combination, each score shows the **relative percentage improvement** of model 1 over model 2:
+The main output is a **two-model comparison scorecard**. Model 1 is the reference and model 2 the
+evaluated system. For every forecast day, season and terrain class, each score shows the relative
+difference of model 2 with respect to model 1. $S_1$ and $S_2$ are the scores of both models:
 
-$$\text{Skill} = \frac{S_2 - S_1}{S_2} \times 100\%$$
+| Type of score | Difference shown (%) | Model 2 better when |
+|---|---|---|
+| Errors, perfect value 0 (twMAE, twCRPS, Brier, FAR, SEEPS, …) | $100\,(S_2 - S_1)/S_1$ | negative |
+| Skill scores, perfect value 1 (ETS, PSS, SEDI, POD, BSS, CRPSS, correlation) | $100\,(S_2 - S_1)/(1 - S_1)$ | positive |
+| Bias, perfect value 0, any sign | $100\,(\lvert S_1\rvert - \lvert S_2\rvert)/\max(\lvert S_1\rvert, \lvert S_2\rvert)$ | positive |
+| Spread–skill ratios, perfect value 1 | as the bias, applied to $S - 1$ | positive |
 
-where $S_1$ and $S_2$ are the scores of model 1 and model 2 respectively (for negatively oriented scores such as MAE, a positive result means model 1 is better).
+In all the scorecards **blue means that model 2 is better** and red that model 1 is better,
+whatever the sign of the number.
+
+### Verification sample
+
+Both models are verified on the same cases: a station, initial date and forecast day is used only when
+the observation and both forecasts are available. One value per station and forecast day is verified: the
+daily maximum (`mx2t`, `mx10ff`), minimum (`mn2t`) or mean (`2t`, `10ff`) of the 6-hourly values, or the
+24 h total (`tp24`). The daily values of temperature and wind are used only when all the steps of the day are
+available, for the observation and the forecasts, because the maximum of an incomplete day
+underestimates the daily maximum (`filter.require_complete_days`).
 
 ---
 
@@ -38,28 +55,46 @@ where $S_1$ and $S_2$ are the scores of model 1 and model 2 respectively (for ne
 
 ### Binary extreme event
 
-An **extreme event** occurs when the observed value $y$ exceeds a climatological threshold $T$:
+An **extreme event** occurs when the value $y$ reaches or exceeds a threshold $T$. The same definition is
+used for the observations and the forecasts:
 
-$$\text{event} = \begin{cases} 1 & \text{if } y > T \quad (\text{above threshold: warm/wet/windy}) \\ 1 & \text{if } y < T \quad (\text{below threshold: cold}) \\ 0 & \text{otherwise} \end{cases}$$
+$$\text{event} = \begin{cases} 1 & \text{if } y \ge T \quad (\text{above threshold: warm/wet/windy}) \\ 1 & \text{if } y \le T \quad (\text{below threshold: cold}) \\ 0 & \text{otherwise} \end{cases}$$
 
-### Per-station seasonal climatological threshold
+### Per-station monthly climatological threshold
 
-The recommended approach is `local_obs_climatology`: each station $s$ is assigned its own threshold $T_s^{(m)}$ for calendar month $m$, computed from an independent historical obs dataset (typically 15–20 years). This removes the influence of local climatological differences between stations and between seasons.
+The recommended approach is `local_obs_climatology`: each station $s$ is assigned its own threshold $T_s^{(m)}$ for calendar month $m$, computed from a historical observation dataset (typically 20 years). $m$ is the month of the verified day: the 24 h total or the daily value valid at 00 UTC on 1 February belongs to January. This removes the influence of local climatological differences between stations and between seasons.
 
 Formally, for station $s$ and month $m$:
 
 $$T_s^{(m)} = Q_p\!\left(\{y_{s,t} : \text{month}(t) = m, \, t \notin \text{verification period}\}\right)$$
 
-where $Q_p$ denotes the $p$-th sample quantile and the climatology window excludes the verification period to avoid in-sample bias.
+where $Q_p$ denotes the $p$-th sample quantile. The climatology should not include the verification
+period; the files of this repository cover 2005–2024.
+
+**Precipitation in dry months.** Where a station has precipitation on less than $1 - p$ of the days
+of a month, $T_s^{(m)}$ is 0 mm and every dry day counts as an event. By default these station-months are verified.
+The option `local_obs_climatology.min_threshold` leaves out those with a threshold below the given value.
+
+- *Effect.* In one comparison of deterministic forecasts (p99, day 3, May–November 2026, Europe), 2% of the cases had
+  a threshold of 0 mm and gave 71% of the events. ETS of the reference was 0.63 with them and 0.12 without them. ETS,
+  POD, FAR, SEDI and the absolute BSS are the most affected; twMAE and twRMSE change little. Forecasts that are
+  slightly negative (about −0.01 mm) count as misses at these stations.
+- *Related work.* Pooling stations relies on percentile events being about equally frequent everywhere (Magnusson et
+  al. 2014); pooling samples with different event frequencies inflates scores such as ETS (Hamill & Juras 2006). SEEPS
+  leaves out stations where more than 85% of the days of the month are dry (Rodwell et al. 2010).
+- *Value.* With a minimum of 1 mm, a common definition of a wet day (Schär et al. 2016), 3–4% of the cases of that
+  comparison were left out. The precipitation that does occur in these station-months, which can be heavy, is then
+  not verified.
 
 ### Alternative threshold methods
 
 | Method | Definition | When to use |
 |--------|-----------|-------------|
 | `fixed` | $T = c$ (constant) | Physical warning level (e.g. 30 mm/24h) |
-| `dataset_climatology` | $Q_p$ of all obs in the current dataset | Quick exploratory runs |
-| `station_climatology` | Per-station $Q_p$ from STVL (1980–2009) | When STVL access is available |
-| `model_percentile` | $Q_p$ of model 1 forecast distribution | Model-relative event definition |
+| `dataset_climatology` | $Q_p$ of the verified observations of each forecast day, all stations pooled | No climatology available; exploratory runs |
+| `model_percentile` | $Q_p$ of the forecasts of one model at each station | Event relative to the model climate |
+
+See [THRESHOLD_METHODS.md](THRESHOLD_METHODS.md) for the options of each method.
 
 ---
 
@@ -186,11 +221,11 @@ SEEPS is negatively oriented (0 = perfect) and equitable: any no-skill forecast 
 Implementation choices:
 - **All cases, not only extremes.** SEEPS is computed over every station-date in the cell. It
   complements the tail scores rather than being one.
-- **In-sample, per-station climatology.** $p_1$ and the light/heavy boundary come from the same
-  observations that are being verified. This is self-contained, but a long external climatology
-  would be more rigorous.
+- **Climatology.** By default $p_1$ and the light/heavy boundary come from the verified observations of
+  each station (in-sample). With `scores.seeps.climatology: local_obs_climatology` they come from the
+  monthly precipitation files of the observation climatology, which is preferable when they are available.
 - **Stability range.** Stations with $p_1 \notin [0.1, 0.85]$ are dropped (Rodwell's stability
-  range), as are stations with fewer than 30 observations.
+  range). With the in-sample climatology, stations with fewer than 30 observations are dropped too.
 - **tp24 only.** It is skipped, with a printed note, for any other variable.
 
 ---
@@ -258,17 +293,29 @@ the right choice when ensembles of different size are compared.
 
 $$\text{BSS} = 1 - \frac{\overline{\text{BS}}}{\overline{\text{BS}}_{\text{clim}}}$$
 
-where $\overline{\text{BS}}_{\text{clim}} = \bar{o}(1 - \bar{o})$ is the Brier score of a climatological forecast that always predicts the observed event frequency $\bar{o}$. Range: (−∞, 1]. 1 = perfect, 0 = no skill over climatology.
+The reference is a forecast that always gives the climatological probability $p_c$ of the event, scored on
+the same cases: $\text{BS}_{\text{clim}} = (p_c - o)^2$.
+
+- Percentile thresholds (`local_obs_climatology`, `dataset_climatology`): $p_c$ follows from the definition of
+  the event, $1 - p/100$ for events above the percentile $p$ and $p/100$ for events below it (0.01 for p99).
+- Other thresholds: $p_c$ is the observed event frequency $\bar{o}$ of the sample, which gives
+  $\overline{\text{BS}}_{\text{clim}} = \bar{o}(1 - \bar{o})$.
+
+Range: (−∞, 1]. 1 = perfect, 0 = no skill over climatology.
 
 ### CRPS Skill Score
 
 $$\text{CRPSS} = 1 - \frac{\overline{\text{CRPS}}_{\text{fc}}}{\overline{\text{CRPS}}_{\text{clim}}}$$
 
-The numerator is the fair CRPS of the ensemble. The reference is the **sample climatology**: the
-empirical distribution of all observations pooled in the cell. Its mean CRPS against those same
-observations is half the Gini mean difference, $\tfrac{1}{2}\,\overline{|y_i - y_j|}$, computed in
-$O(n \log n)$. Range $(-\infty, 1]$; 1 = perfect, 0 = no better than climatology. Because the
-reference is in-sample, it is slightly harder to beat than an independent climatology.
+The numerator is the fair CRPS of the ensemble. The reference depends on the threshold method:
+
+- `local_obs_climatology`: the climatological distribution of the station for the month, given by the
+  percentiles 1 to 99 of the climatology files. Cases without climatology are left out of both terms.
+- Other methods: the **sample climatology**, the distribution of all the observations of the cell pooled.
+  Its mean CRPS is half the Gini mean difference, $\tfrac{1}{2}\,\overline{|y_i - y_j|}$. It ignores the
+  differences between stations, so it is easier to improve on than a station climatology.
+
+Range $(-\infty, 1]$; 1 = perfect, 0 = no better than climatology.
 
 ### Brier reliability
 
@@ -310,38 +357,35 @@ The TW score framework (Taggart 2022, QJRMS) transforms any proper scoring rule 
 
 ### Chaining function
 
-For **above-threshold events** (warm/wet/windy):
+$$v_T(x) = \max(x, T) \;\text{(events above the threshold)}, \qquad v_T(x) = \min(x, T) \;\text{(events below)}$$
 
-$$v_T^+(x) = \max(x - T,\; 0) = (x - T)_+$$
-
-For **below-threshold events** (cold):
-
-$$v_T^-(x) = \max(T - x,\; 0) = (T - x)_+$$
-
-This function is zero for values on the "safe" side of the threshold and grows linearly as the value penetrates into the tail.
+All the values on the non-extreme side of the threshold are mapped to $T$, and the values in the tail are not
+changed. The scores depend only on differences of $v_T$, so $\max(x, T)$ and $(x - T)_+$ give the
+same result.
 
 ### Threshold-weighted CRPS
 
-$$\text{twCRPS}(\hat{F}, y) = \int_{-\infty}^{\infty} \left[v_T(\hat{F}(x)) - v_T(\mathbf{1}(y \leq x))\right]^2 dx$$
-
-For the above-threshold case (event_type = above):
+twCRPS is the CRPS of the transformed members and observation. For events above the threshold it is
+the CRPS integral limited to the tail:
 
 $$\text{twCRPS}(\hat{F}, y) = \int_{T}^{\infty} \left[\hat{F}(x) - \mathbf{1}(y \leq x)\right]^2 dx$$
 
+(from $-\infty$ to $T$ for events below the threshold).
+
 This can be written in the familiar CRPS energy form as:
 
-$$\text{twCRPS} = \mathbb{E}_{\hat{F}}[v_T(X) - v_T(y)] - \frac{1}{2}\mathbb{E}_{\hat{F},\hat{F}'}[v_T(X) - v_T(X')]$$
+$$\text{twCRPS} = \mathbb{E}\left|v_T(X) - v_T(y)\right| - \frac{1}{2}\,\mathbb{E}\left|v_T(X) - v_T(X')\right|$$
 
 where $X, X'$ are independent draws from $\hat{F}$.
 
-For a finite ensemble of $m$ members $\{x_k\}$:
+For a finite ensemble of $m$ members $\{x_k\}$ the **fair** form is used:
 
 $$\text{twCRPS} = \frac{1}{m}\sum_{k=1}^{m} |v_T(x_k) - v_T(y)| - \frac{1}{2m(m-1)}\sum_{j \neq k} |v_T(x_j) - v_T(x_k)|$$
 
 The chaining-function transformation ensures that:
 1. The score remains a **proper scoring rule** — a perfect forecast still minimises the score.
-2. Cases far below the threshold (non-events) contribute **zero** to the score.
-3. Cases in the extreme tail receive **larger weight** (through the growing $v_T$).
+2. Cases in which the observation and all the members are on the non-extreme side of the threshold contribute **zero**.
+3. The errors within the tail count in full, and forecasts beyond the threshold without an observed event are penalised.
 
 ---
 
@@ -369,13 +413,15 @@ Scorecards4Extremes computes twQS at multiple levels simultaneously:
 
 **Above-threshold events (warm extremes, heavy precipitation, strong winds):**
 
-$$\alpha \in \{0.90,\; 0.95,\; 0.99\}$$
+$$\alpha \in \{0.90,\; 0.95,\; 0.98\}$$
 
 **Below-threshold events (cold extremes):**
 
-$$\alpha \in \{0.01,\; 0.05,\; 0.10\}$$
+$$\alpha \in \{0.10,\; 0.05,\; 0.02\}$$
 
-The ensemble quantile forecast $\hat{q}_\alpha$ is estimated from the member values using linear interpolation.
+The ensemble quantile forecast $\hat{q}_\alpha$ is estimated from the member values using linear interpolation. The
+levels stop at 0.98 because the quantiles of an ensemble of $m$ members are resolved only up to about
+$m/(m+1)$; other levels can be given with `scores.tw_qs_alphas`.
 
 ### Relationship to CRPS
 
@@ -389,14 +435,14 @@ The multi-level twQS provides a finer-grained view of where in the tail one mode
 
 ## 7. Lapse-Rate Correction
 
-Model grid cells covering complex terrain represent a smoothed elevation that differs from the true station elevation. For 2m temperature, this elevation mismatch introduces a systematic bias.
+Model grid cells covering complex terrain represent a smoothed elevation that differs from the true station elevation. For 2m temperature, this elevation mismatch introduces a systematic bias. The correction applies to `2t` and to the daily maximum and minimum `mx2t` and `mn2t`.
 
 ### Correction formula
 
 $$T_{\text{corrected}} = T_{\text{model}} + \Gamma \cdot (z_{\text{obs}} - z_{\text{model}})$$
 
 where:
-- $T_{\text{model}}$ is the 2m temperature from the GRIB field (K)
+- $T_{\text{model}}$ is the 2m temperature of the forecast at the nearest grid point
 - $z_{\text{obs}}$ is the station elevation (m a.s.l., from obs metadata)
 - $z_{\text{model}}$ is the model orography height at the nearest gridpoint (m a.s.l., from GRIB)
 - $\Gamma = -0.0065$ K/m is the standard environmental lapse rate (ICAO atmosphere)
@@ -406,7 +452,7 @@ For **ensemble** mode, the correction is applied **per member** before any scori
 ### Notes
 
 - The correction removes the smooth-orography bias but not the representativity error due to sub-grid variability (addressed partially through terrain stratification).
-- The correction is only applied for `variable: "2t"` when `lapse_rate_correction: true` is set. Setting it to `false` disables the correction in both deterministic and ensemble modes.
+- The correction is applied to `2t`, `mx2t` and `mn2t` unless `preprocess.lapse_rate_correction` is `false`, in both deterministic and ensemble modes.
 - For cold extremes in complex terrain, the uncorrected forecast is systematically too warm (model surface is too low), so the correction shifts forecasts to colder values.
 
 ### Quality control of the correction
@@ -416,7 +462,7 @@ To guard against unrealistic corrections caused by bad station metadata (e.g. a 
 - $|\Gamma \cdot (z_{\text{obs}} - z_{\text{model}})| > 50$ K (correction magnitude), or
 - $|z_{\text{obs}} - z_{\text{model}}| > 10000$ m (elevation mismatch).
 
-This same cap is applied consistently across all extraction backends (local, MARS/STVL, and quaver) and for both deterministic and ensemble forecasts, so the retained station population is identical regardless of how the data was extracted.
+Stations without a reported height are also dropped. The same limits are applied to all the data sources, in both deterministic and ensemble modes.
 
 ---
 
@@ -441,7 +487,7 @@ Stratification is important because:
 
 ### Coastal station removal
 
-Coastal stations receive partial sea-surface forcing and are subject to advection from sea to land (and vice versa). Their representativity for grid-box values is poor. Stations with land-sea mask (LSM) value < 0.9 are removed by default.
+Coastal stations receive partial sea-surface forcing and are subject to advection from sea to land (and vice versa). Their representativity for grid-box values is poor. Stations with a land-sea mask (LSM) value of 0.9 or less are removed by default.
 
 ---
 
@@ -457,7 +503,10 @@ All scores are computed separately per season. The seasons used are:
 | SON | Sep–Nov | Autumn transition; cyclone-driven extremes |
 | ASO | Aug–Oct | Active Atlantic–Mediterranean season; heavy precipitation |
 
-The threshold $T_s^{(m)}$ uses the **calendar month** of the valid time, ensuring the climatological baseline matches the seasonal context of each verification case.
+The season is that of the **initial date** of the forecast. The threshold $T_s^{(m)}$ uses the month of the
+**verified day**, so that the climatology corresponds to each case.
+
+Other groups of months can be given as lists of month numbers.
 
 ---
 
@@ -467,22 +516,28 @@ The threshold $T_s^{(m)}$ uses the **calendar month** of the valid time, ensurin
 
 Model differences are tested for statistical significance using the **percentile bootstrap** (Efron & Tibshirani 1993) with paired block resampling:
 
-1. Pool forecast–observation pairs as units indexed by *date*.
-2. Draw $B$ bootstrap samples (default: $B = 1000$) by resampling with replacement *across dates* (block size = 1 day).
+1. Group the forecast–observation pairs by *initial date*.
+2. Draw $B$ bootstrap samples (`bootstrap.n_samples`, default 1000) by resampling with replacement *across dates* (block size = 1 day).
 3. For each bootstrap sample, recompute the score difference $\Delta S^{(b)} = S_2^{(b)} - S_1^{(b)}$.
 4. Form the $(1 − \alpha)$ confidence interval as the $[\alpha/2,\; 1 - \alpha/2]$ percentiles of $\{\Delta S^{(b)}\}$.
 
 ### Statistical significance
 
-A result is considered **statistically significant** at the 95% level when the confidence interval does not contain zero. In the heatmap scorecard, significant cells are marked with a dot (or cross-hatching) to distinguish them from possibly spurious differences.
+A difference is **statistically significant** at the chosen level (`bootstrap.confidence_level`, default 95%) when
+the confidence interval does not contain zero. For the bias the test refers to the difference of
+$\lvert\text{bias}\rvert$. In the scorecards the significant cells have a **black border**.
+
+The tests are made cell by cell, without correction for multiple testing: at the 95% level about 5% of
+the cells would be marked if there were no difference between the models.
 
 ### Notes
 
 - Block resampling over dates preserves the **spatial correlation between stations on the same date** (all stations for a given date are resampled together). Without it, correlated stations would be counted as independent, the confidence intervals would be too narrow, and too many cells would appear significant.
-- This applies to both the `local` and `quaver` backends. A cell with fewer than 5 distinct dates falls back to case-level resampling.
+- A cell with fewer than 5 distinct dates falls back to resampling single cases. The intervals are then too narrow and should not be used as evidence.
+- The random numbers have a fixed seed (`bootstrap.seed`), so a repeated run gives the same result. All the scores and forecast days use the same drawn dates.
 - The block is a single day, so **temporal** autocorrelation between consecutive days is not accounted for. For persistent regimes (e.g. multi-day heatwaves) the intervals can still be somewhat too narrow.
 - For ensemble scores, bootstrap is applied to the date axis only; member resampling is not performed.
-- `n_samples: 200` is recommended for ensemble jobs to reduce compute time; `n_samples: 1000` for deterministic jobs or publication-quality results.
+- Use `n_samples: 1000` for results to be published; 200 is enough for tests.
 
 ---
 
@@ -501,6 +556,12 @@ A result is considered **statistically significant** at the 95% level when the c
 - **Stephenson, D. B., Casati, B., Ferro, C. A. T. & Wilson, C. A.** (2008). The extreme dependency score: a non-vanishing measure for forecasts of rare events. *Meteorological Applications*, 15(1), 41–50. https://doi.org/10.1002/met.53
 
 - **Rodwell, M. J., Richardson, D. S., Hewson, T. D. & Haiden, T.** (2010). A new equitable score suitable for verifying precipitation in numerical weather prediction. *Quarterly Journal of the Royal Meteorological Society*, 136(650), 1344–1363. https://doi.org/10.1002/qj.656
+
+- **Hamill, T. M. & Juras, J.** (2006). Measuring forecast skill: is it real skill or is it the varying climatology? *Quarterly Journal of the Royal Meteorological Society*, 132, 2905–2923. https://doi.org/10.1256/qj.06.25
+
+- **Magnusson, L., Haiden, T. & Richardson, D.** (2014). Verification of extreme weather events: Discrete predictands. *ECMWF Technical Memorandum*, 731.
+
+- **Schär, C. et al.** (2016). Percentile indices for assessing changes in heavy precipitation events. *Climatic Change*, 137, 201–216. https://doi.org/10.1007/s10584-016-1669-2
 
 - **Murphy, A. H.** (1973). A new vector partition of the probability score. *Journal of Applied Meteorology*, 12(4), 595–600.
 

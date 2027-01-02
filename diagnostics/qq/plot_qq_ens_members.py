@@ -51,7 +51,6 @@ from plot_qq import (  # noqa: E402
 from plot_qq_ens import (  # noqa: E402
     SEASON_MONTHS,
     OROGRAPHY_RANGES,
-    AREAS,
     BASE_COLUMNS,
     IMPOSSIBLE_VALUE,
     filter_chunk,
