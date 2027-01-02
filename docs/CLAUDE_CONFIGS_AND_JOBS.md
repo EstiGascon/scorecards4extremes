@@ -54,10 +54,8 @@ deleting files, committing). You stay in control of what is launched.
 2. **Python environment.** The pipeline runs with `.venv/bin/python` (see
    [INSTALL.md](INSTALL.md)). If the environment is missing, ask: *"Set up the .venv
    following docs/INSTALL.md."*
-3. **Your own clone.** The batch scripts in `scripts/` set
-   `#SBATCH --chdir=/home/moeg/scorecards4extremes`, the maintainer's clone. If you work in
-   your own clone, ask once: *"Adapt the --chdir and REPO_ROOT paths in the submit and
-   watcher scripts to my clone."*
+3. **Your own clone.** The batch scripts run in the folder from which they are submitted. Submit
+   them from the main folder of your clone (the one with `run.py`); no path has to be changed.
 4. **Permissions.** Claude Code asks for approval before running commands. You can approve
    commands one by one, or allow routine read-only ones (`squeue`, `sacct`, `ls`, `grep`)
    permanently when prompted.

@@ -9,7 +9,7 @@ set -u
 DATE="20260301"          # a date inside all three experiments' periods
 TIME="00:00:00"
 STEP="24"                # single step; enough to prove existence
-OUTDIR="/home/moeg/scorecards4extremes/mx2t_check"
+OUTDIR="$PWD/mx2t_check"
 mkdir -p "$OUTDIR"
 
 run_list () {

@@ -106,21 +106,17 @@ export METVIEW_PYTHON_START_TIMEOUT=30
 
 ---
 
-## Step 5 — (ECMWF HPC only) Update the SLURM submission scripts
+## Step 5 — (ECMWF HPC only) Batch jobs
 
-Before submitting batch jobs, update `scripts/submit_job.sh` and
-`scripts/submit_diagnose.sh` to point to your own clone of the repository:
-
-1. Change the `#SBATCH --chdir=` line to the actual path where you checked
-   out the repository.
-2. Change the `source ... .venv/bin/activate` line to the correct path to
-   your venv.
+The job scripts need no changes. Submit them from the main folder of your clone, the one with
+`run.py`; they use the environment `.venv` of that folder and write the logs there:
 
 ```bash
-# Example — edit these two lines in scripts/submit_job.sh:
-#SBATCH --chdir=/home/<your_username>/scorecards4extremes
-source /home/<your_username>/scorecards4extremes/.venv/bin/activate
+cd /path/to/scorecards4extremes
+sbatch scripts/submit_job.sh my_run.yaml
 ```
+
+The jobs of `obs_clim_local/` and `obs_clim_local_Italy/` are submitted from their own folder.
 
 ---
 

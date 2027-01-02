@@ -35,9 +35,9 @@
 
 set -u
 
-REPO_ROOT="${SLURM_SUBMIT_DIR:-/home/moeg/scorecards4extremes}"
+REPO_ROOT="${SLURM_SUBMIT_DIR:-$PWD}"
 if [[ ! -f "$REPO_ROOT/diagnostics/qq/plot_qq_ens_members.py" ]]; then
-    REPO_ROOT="/home/moeg/scorecards4extremes"
+    REPO_ROOT="$PWD"
 fi
 cd "$REPO_ROOT" || exit 1
 

@@ -5,11 +5,11 @@
 #   and start scripts/watch_and_score.sh (merge + scoring + combined plot).
 #
 # Usage (from the repo root, on the login node):
-#   python scripts/make_ocean_ens50_configs.py > ens50_jobs.txt
-#   bash scripts/launch_ens50_watchers.sh ens50_jobs.txt
+#   python scripts/make_ocean_ens50_configs.py > configs/_ocean_ens50_jobs.txt
+#   bash scripts/launch_ens50_watchers.sh configs/_ocean_ens50_jobs.txt
 # ==============================================================================
 set -euo pipefail
-cd /home/moeg/scorecards4extremes
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 JOBS=${1:?'Usage: bash scripts/launch_ens50_watchers.sh <jobs_file.txt>'}
 N_CHUNKS=4

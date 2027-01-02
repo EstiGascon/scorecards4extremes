@@ -19,7 +19,7 @@
 # Produces clim_mx2t_* / clim_mn2t_* / climmean_mx2t_* / climmean_mn2t_*.
 # ============================================================
 
-DIR=/home/moeg/scorecards4extremes/obs_clim_local
+DIR=$PWD    # submit the job from this folder
 
 # ---- 2-metre daily maximum temperature from 6-hourly 2t (mx2t) ----
 for mm in 01 02 03 04 05 06 07 08 09 10 11 12; do

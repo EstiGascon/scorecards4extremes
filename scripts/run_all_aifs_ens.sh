@@ -4,8 +4,8 @@
 # (2t cold is run separately)
 
 PYTHON=/usr/local/apps/python3/3.11.10-01/bin/python3
-LOGDIR=/home/moeg/scorecards4extremes/results
-cd /home/moeg/scorecards4extremes
+LOGDIR=results
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 echo "======================================"
 echo "AIFS vs IFS ENS batch run"

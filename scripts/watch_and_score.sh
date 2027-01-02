@@ -5,7 +5,6 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=1G
 #SBATCH --cpus-per-task=1
-#SBATCH --chdir=/home/moeg/scorecards4extremes
 
 # ==============================================================================
 # Watches a set of parallel chunk-extraction jobs (see scripts/chunk_extraction.py)
@@ -28,11 +27,12 @@
 
 set -uo pipefail
 
+[[ -f run.py ]] || { echo "Submit this job from the main folder of the repository (the one with run.py)"; exit 2; }
 CONFIG=${1:?"Usage: sbatch watch_and_score.sh <base_config.yaml> <n_chunks>"}
 N_CHUNKS=${2:?"Usage: sbatch watch_and_score.sh <base_config.yaml> <n_chunks>"}
 EXTRA_CONFIGS=("${@:3}")
 
-REPO_ROOT="/home/moeg/scorecards4extremes"
+REPO_ROOT="$PWD"
 source "$REPO_ROOT/.venv/bin/activate"
 
 BASE_NAME=$(basename "$CONFIG" .yaml)

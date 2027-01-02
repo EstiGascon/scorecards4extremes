@@ -14,6 +14,23 @@ Get your first scorecard running in 5 steps.
 
 ---
 
+## Try it first with synthetic data
+
+The example needs the Python environment and Metview, but no data of your own. From the main folder of the repository:
+
+```bash
+source .venv/bin/activate
+python examples/make_example_data.py
+python run.py examples/config_example_synthetic.yaml
+```
+
+The first command writes forecasts of two models, observations and static fields to `examples/data/`; the second
+makes the scorecards in `examples/results/`. It takes about two minutes, most of it in the extraction with Metview.
+The fields are random: `model_B` has smaller errors than `model_A` by construction, so most cells are blue.
+The files in `examples/data/` also show the names and formats that the tool expects.
+
+---
+
 ## Step 1 — Pick a config template
 
 Choose the closest template for your use case:

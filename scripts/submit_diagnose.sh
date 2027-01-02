@@ -5,10 +5,9 @@
 #SBATCH --time=02:00:00
 #SBATCH --mem=32G
 #SBATCH --cpus-per-task=1
-#SBATCH --chdir=/path/to/scorecards4extremes
 
-# This script lives in scripts/; the venv is one level up at the repo root.
-source "$(dirname "$0")/../.venv/bin/activate"
+[[ -f run.py ]] || { echo "Submit this job from the main folder of the repository (the one with run.py)"; exit 2; }
+source .venv/bin/activate
 
 echo "Job ID: $SLURM_JOB_ID  |  Node: $HOSTNAME  |  Start: $(date)"
 echo "Args: $@"

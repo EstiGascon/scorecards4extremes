@@ -10,6 +10,7 @@
 # The log of each run is written to the output folder of its scores.
 #
 # Usage (from the main folder of the repository):  sbatch scripts/score_config_folder.sh <folder>
+[[ -f run.py ]] || { echo "Submit this job from the main folder of the repository (the one with run.py)"; exit 2; }
 FOLDER=${1:?'Usage: sbatch scripts/score_config_folder.sh <folder with configs>'}
 export OMP_NUM_THREADS=1
 

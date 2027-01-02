@@ -5,7 +5,6 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=32G
 #SBATCH --cpus-per-task=2
-#SBATCH --chdir=/home/moeg/scorecards4extremes
 # Runs scripts/seeps_quaver_ifs_vs_iekm.py with the ECMWF quaver 3.6.4 stack.
 # quaver 3.6.4 needs vtb 1.2.x (vtb 1.3.3, used by the extraction backends, is
 # API-incompatible) and pytables, so this uses the system python3/3.12.11-01

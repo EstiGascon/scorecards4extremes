@@ -1,0 +1,70 @@
+# Example with synthetic data. From the main folder of the repository:
+#   python examples/make_example_data.py
+#   python run.py examples/config_example_synthetic.yaml
+# The options are explained in config_example.yaml and docs/USER_GUIDE.md.
+
+variable: "tp24"
+start_date: "2024-01-01"
+end_date: "2024-01-12"
+mode: "deterministic"
+forecast_days: [1, 2, 3]
+lead_time_frequency: 24
+skip_extraction_if_exists: false
+skip_scoring_if_exists: false
+
+read_data:
+  forecast_model1:                 # reference
+    name: "model_A"
+    source: "local_grib"
+    unit_conversion_factor: 1000.0 # m to mm
+    local_grib: {path: "./examples/data/model_A"}
+  forecast_model2:                 # evaluated system
+    name: "model_B"
+    source: "local_grib"
+    unit_conversion_factor: 1000.0
+    local_grib: {path: "./examples/data/model_B"}
+  observation_source: "local_gpt"
+  local_gpt: {path: "./examples/data/obs"}
+
+preprocess:
+  lapse_rate_correction: false
+  precipitation_accumulation_hours: 24
+
+extract_points:
+  output_path: "./examples/data/extracted_points"
+  save_format: "pandas"
+  area: "europe"
+
+auxiliary_fields:
+  sdfor_path: "./examples/data/sdfor.grib"
+  lsm_path: "./examples/data/lsm.grib"
+
+filter:
+  season: ["DJF"]
+  orography_type: ["flat", "hilly", "complex"]
+  orography_ranges: {flat: [0, 40], hilly: [40, 120], complex: [120, 3000]}
+  remove_coastal_stations: true
+  coastal_lsm_threshold: 0.9
+  max_valid_precipitation: 800.0
+
+threshold:
+  method: "dataset_climatology"
+  event_type: "above"
+  dataset_climatology: {percentile: 95}
+
+scores:
+  deterministic: ["ETS", "PSS", "POD", "FAR", "twMAE", "twRMSE", "bias", "mae", "rmse", "correlation"]
+  stratify_by: ["lead_time"]
+
+bootstrap: {enabled: true, n_samples: 200, confidence_level: 0.95}
+
+save:
+  output_directory: "./examples/results"
+  save_scores_csv: true
+
+plot:
+  enabled: true
+  heatmap_style: "smooth"
+  dpi: 150
+  format: "png"
+  line_plots: {enabled: true}

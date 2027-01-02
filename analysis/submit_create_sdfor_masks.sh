@@ -8,5 +8,5 @@
 module load ecmwf-toolbox/new
 module load python3
 
-cd "$(dirname "$0")/.." 2>/dev/null || cd /path/to/scorecards4extremes
+[[ -f run.py ]] || { echo "Submit this job from the main folder of the repository (the one with run.py)"; exit 2; }
 python3 -u diagnostics/climatology/create_sdfor_o2560_masks.py

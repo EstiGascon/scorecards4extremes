@@ -5,7 +5,6 @@
 #SBATCH --time=02:00:00
 #SBATCH --mem=64G
 #SBATCH --cpus-per-task=1
-#SBATCH --chdir=/home/moeg/scorecards4extremes
 
 # ==============================================================================
 # Batch submission for diagnose_extremes.py
@@ -43,7 +42,7 @@ fi
 export TMPDIR=/ec/res4/scratch/$USER/tmp
 mkdir -p "$TMPDIR"
 
-PYTHON=/home/moeg/scorecards4extremes/.venv/bin/python
+PYTHON=$PWD/.venv/bin/python
 
 ARGS="--config $CONFIG"
 [[ -n "$DAY"    ]] && ARGS="$ARGS --day $DAY"

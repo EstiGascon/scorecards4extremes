@@ -5,7 +5,6 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=64G
 #SBATCH --cpus-per-task=8
-#SBATCH --chdir=/home/moeg/scorecards4extremes
 
 # ==============================================================================
 # Pre-fetches a date SUBSET of an ensemble quaver_extract chunk into its _tmp
@@ -48,7 +47,7 @@ export METVIEW_DIR="${_TB}"
 export FDB5_DIR="${_TB}"
 export ODC_DIR="${_TB}"
 
-source "/home/moeg/scorecards4extremes/.venv/bin/activate"
+source .venv/bin/activate
 export PYTHONPATH="/usr/local/apps/vtb/1.3.3/lib/python3.12/site-packages:${PYTHONPATH}"
 
 echo "Running: python scripts/prefetch_ensemble_dates.py $CONFIG $START $END"

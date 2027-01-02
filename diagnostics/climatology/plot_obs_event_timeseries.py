@@ -28,7 +28,7 @@ import matplotlib.dates as mdates
 # ---------------------------------------------------------------------------
 WORKSPACE     = Path(__file__).resolve().parents[2]
 CLIM_DIR      = WORKSPACE / "obs_clim_local"
-PARQUET_BASE  = Path("/perm/moeg/scorecards4extremes/extracted_points")
+PARQUET_BASE  = Path(__file__).resolve().parents[2] / "extracted_points"
 PLOTS_DIR     = WORKSPACE / "plots"
 PLOTS_DIR.mkdir(exist_ok=True)
 

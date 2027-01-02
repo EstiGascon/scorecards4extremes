@@ -120,6 +120,8 @@ scorecards4extremes/
 │   ├── obsclim.py
 │   └── run.sh
 │
+├── examples/                       ← Example with synthetic data (data generator and config)
+│
 ├── configs/                        ← Experiment config templates
 │   ├── deterministic/              ← Deterministic mode configs
 │   ├── ensemble/                   ← Ensemble mode configs

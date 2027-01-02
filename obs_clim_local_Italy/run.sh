@@ -10,7 +10,7 @@
 # Writes 12 identical monthly files for threshold.py compatibility
 # ============================================================
 
-CLIMDIR="/home/moeg/scorecards4extremes/obs_clim_local_Italy"
+CLIMDIR="$PWD"    # submit the job from this folder
 
 python3 ${CLIMDIR}/obsclim.py ${CLIMDIR} > ${CLIMDIR}/out_tp_allyear_50_with_p995_p999 2>&1
 

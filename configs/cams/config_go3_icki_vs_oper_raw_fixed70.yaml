@@ -47,7 +47,7 @@ preprocess:
 # STEP 3: EXTRACT POINT DATA  (real extraction — reads raw NetCDF)
 # ============================================================================
 extract_points:
-  output_path: "/home/moeg/scorecards4extremes/extracted_points/cams_go3_icki_vs_oper_raw"
+  output_path: "./extracted_points/cams_go3_icki_vs_oper_raw"
   save_format: "pandas"
 
 # ============================================================================

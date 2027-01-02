@@ -5,7 +5,6 @@
 #SBATCH --time=01:00:00
 #SBATCH --mem=32G
 #SBATCH --cpus-per-task=1
-#SBATCH --chdir=/home/moeg/scorecards4extremes
 
 # ==============================================================================
 # Batch submission for plot_case_study.py
@@ -45,7 +44,7 @@ fi
 export TMPDIR=/ec/res4/scratch/$USER/tmp
 mkdir -p "$TMPDIR"
 
-PYTHON=/home/moeg/scorecards4extremes/.venv/bin/python
+PYTHON=$PWD/.venv/bin/python
 
 ARGS="--config $CONFIG --date $DATE --day $DAY"
 [[ -n "$OROG"   ]] && ARGS="$ARGS --orog $OROG"

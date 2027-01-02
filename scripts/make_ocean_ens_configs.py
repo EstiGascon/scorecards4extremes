@@ -192,8 +192,7 @@ def main():
             lines = ["#!/bin/bash", "#SBATCH --job-name=combined_plot",
                      "#SBATCH --output=combined_plot_%j.out", "#SBATCH --error=combined_plot_%j.err",
                      "#SBATCH --time=01:00:00", "#SBATCH --mem=8G",
-                     "#SBATCH --chdir=/home/moeg/scorecards4extremes",
-                     'source "/home/moeg/scorecards4extremes/.venv/bin/activate"', "export MPLBACKEND=Agg"]
+                     'source .venv/bin/activate', "export MPLBACKEND=Agg"]
             for var in members:
                 nh_c, tr_c = written[(var, "nhextrop")], written[(var, "tropics")]
                 out = f"results/{tag(var, model, 'nhextrop_tropics')}"

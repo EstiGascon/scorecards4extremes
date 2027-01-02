@@ -58,7 +58,7 @@ diagnostics/**/output_*/
 
 # ── User-generated output (results, extracted points, plots) ──────────────────
 results/
-extracted_points/
+extracted_points
 plots/
 case_study_output/
 
@@ -87,6 +87,9 @@ ecsbatch.log.*
 my_run.yaml
 submit_job_*.sh
 obs_clim_local/out_mx10ff_*
+obs_clim_local_Italy/out_*
+examples/data/
+examples/results/
 diag_ens_*.out
 diag_ens_*.err
 score_folder_*.out

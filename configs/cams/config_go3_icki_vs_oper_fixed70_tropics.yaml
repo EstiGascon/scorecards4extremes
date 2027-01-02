@@ -4,7 +4,7 @@
 # ============================================================================
 # Scores pre-aligned go3/AirNow point-parquet. Step 3 (Metview extraction) SKIPPED.
 # Native 3-hourly resolution (NO daily-mean aggregation).
-# Parquet: /home/moeg/scorecards4extremes/extracted_points/cams_go3_icki_vs_oper/
+# Parquet: ./extracted_points/cams_go3_icki_vs_oper/
 #          go3_icki_airnow_vs_oper_airnow_day{1..5}.parquet
 # Threshold: 70 ppb ~ US EPA "Unhealthy for Sensitive Groups" (8h O3).
 # ============================================================================
@@ -27,15 +27,15 @@ read_data:
     name: "icki_airnow"            # control experiment (reference). MUST match token in go3_icki_airnow_vs_oper_airnow_day*.parquet
     source: "local_grib"
     local_grib:
-      path: "/home/moeg/scorecards4extremes/extracted_points/cams_go3_icki_vs_oper"
+      path: "./extracted_points/cams_go3_icki_vs_oper"
   forecast_model2:
     name: "oper_airnow"            # experiment being evaluated
     source: "local_grib"
     local_grib:
-      path: "/home/moeg/scorecards4extremes/extracted_points/cams_go3_icki_vs_oper"
+      path: "./extracted_points/cams_go3_icki_vs_oper"
   observation_source: "local_gpt"
   local_gpt:
-    path: "/home/moeg/scorecards4extremes/extracted_points/cams_go3_icki_vs_oper"
+    path: "./extracted_points/cams_go3_icki_vs_oper"
 
 # ============================================================================
 # STEP 2: PRE-PROCESS  (all off — no post-processing needed)
@@ -49,7 +49,7 @@ preprocess:
 # STEP 3: EXTRACT POINT DATA  (skipped; output_path points at the parquet dir)
 # ============================================================================
 extract_points:
-  output_path: "/home/moeg/scorecards4extremes/extracted_points/cams_go3_icki_vs_oper"
+  output_path: "./extracted_points/cams_go3_icki_vs_oper"
   save_format: "pandas"
 
 # ============================================================================

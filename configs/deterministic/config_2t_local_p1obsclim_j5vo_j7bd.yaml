@@ -51,7 +51,7 @@ preprocess:
 # STEP 3: EXTRACT POINT DATA
 # ============================================================================
 extract_points:
-  output_path: "/perm/moeg/scorecards4extremes/extracted_points/2t_local_fixedm5cold_j5vo_j7bd"
+  output_path: "./extracted_points/2t_local_fixedm5cold_j5vo_j7bd"
   save_format: "pandas"
   area: "europe"
 

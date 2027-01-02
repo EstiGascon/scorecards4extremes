@@ -5,7 +5,6 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=1G
 #SBATCH --cpus-per-task=1
-#SBATCH --chdir=/home/moeg/scorecards4extremes
 
 # Periodically mirror the canonical full-year experiment result folders into
 # $SCRATCH/scorecards so they are all present by the deadline without manual

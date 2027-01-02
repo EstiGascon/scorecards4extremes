@@ -24,11 +24,14 @@ Q-Q diagnostic plots.
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt && pip install metview
 
-# 2. Copy and edit a config template
-cp config_example.yaml my_run.yaml
-# edit my_run.yaml — set start_date, end_date, data paths, output paths
+# 2. Try the tool with synthetic data (about two minutes; scorecards in examples/results/)
+python examples/make_example_data.py
+python run.py examples/config_example_synthetic.yaml
 
-# 3. Run
+# 3. Copy a config template and set the dates, data paths and output paths
+cp config_example.yaml my_run.yaml
+
+# 4. Run
 python run.py my_run.yaml
 ```
 

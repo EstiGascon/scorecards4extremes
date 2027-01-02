@@ -5,7 +5,6 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=4G
 #SBATCH --cpus-per-task=1
-#SBATCH --chdir=/home/moeg/scorecards4extremes
 
 # ==============================================================================
 # Polls until BOTH an NH-extratropics and a tropics scoring run have written
@@ -26,7 +25,7 @@ NH_CFG=${1:?"Usage: combine_region_watcher.sh <nh_config.yaml> <tropics_config.y
 TR_CFG=${2:?"Usage: combine_region_watcher.sh <nh_config.yaml> <tropics_config.yaml> <output_dir>"}
 OUT_DIR=${3:?"Usage: combine_region_watcher.sh <nh_config.yaml> <tropics_config.yaml> <output_dir>"}
 
-source "/home/moeg/scorecards4extremes/.venv/bin/activate"
+source .venv/bin/activate
 
 results_dir () {
     python3 -c "

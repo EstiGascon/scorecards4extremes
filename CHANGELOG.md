@@ -3,6 +3,14 @@
 Changes that affect the results or the configurations. Results made with earlier versions are not
 updated automatically: calculate the scores again (`skip_scoring_if_exists: false`) to apply them.
 
+## January 2027
+
+- **Example with synthetic data** in `examples/`, to try the tool without own files (see `docs/QUICKSTART.md`).
+- **Job scripts without fixed paths.** They run in the folder from which they are submitted and use its `.venv`. Submit
+  them from the main folder of the repository, and those of `obs_clim_local*/` from their own folder.
+- **Paths of the configurations.** The paths of a personal folder are now relative to the main folder (`./extracted_points/…`).
+- Internal notes, logs and unused code were taken out of the repository.
+
 ## December 2026
 
 ### Changes of the results

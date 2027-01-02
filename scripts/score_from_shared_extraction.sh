@@ -5,7 +5,6 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=2G
 #SBATCH --cpus-per-task=1
-#SBATCH --chdir=/home/moeg/scorecards4extremes
 
 # Score a config on another config's extraction instead of retrieving again,
 # e.g. mn2t on the mx2t extraction (both are raw 6-hourly 2t at the stations;
@@ -23,7 +22,7 @@
 set -u
 SRC=${1:?"usage: score_from_shared_extraction.sh <source_config.yaml> <target_config.yaml>"}
 TGT=${2:?"usage: score_from_shared_extraction.sh <source_config.yaml> <target_config.yaml>"}
-REPO_ROOT="/home/moeg/scorecards4extremes"
+REPO_ROOT="$PWD"
 cd "$REPO_ROOT" || exit 1
 source "$REPO_ROOT/.venv/bin/activate"
 
